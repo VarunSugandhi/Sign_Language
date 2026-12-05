@@ -20,11 +20,11 @@ $modelDir = Join-Path $PSScriptRoot 'models'
 [void][IO.Directory]::CreateDirectory($modelDir)
 $asset = Join-Path $modelDir 'hand_landmarker.task'
 $hash = 'FBC2A30080C3C557093B5DDFC334698132EB341044CCEE322CCF8BCF3607CDE1'
-if (!(Test-Path -LiteralPath $asset) -or (Get-FileHash $asset).Hash -ne $hash) {
+if (!(Test-Path -LiteralPath $asset) -or (Get-FileHash -LiteralPath $asset).Hash -ne $hash) {
     $partial = Join-Path $modelDir ([Guid]::NewGuid().ToString() + '.partial')
     try {
-        Invoke-WebRequest 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task' -OutFile $partial
-        if ((Get-FileHash $partial).Hash -ne $hash) { throw 'Hand tracker checksum mismatch.' }
+        Invoke-WebRequest -UseBasicParsing 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task' -OutFile $partial
+        if ((Get-FileHash -LiteralPath $partial).Hash -ne $hash) { throw 'Hand tracker checksum mismatch.' }
         Move-Item -LiteralPath $partial -Destination $asset -Force
     } finally {
         if (Test-Path -LiteralPath $partial) { Remove-Item -LiteralPath $partial }

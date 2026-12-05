@@ -26,7 +26,8 @@ def calibrate(labels, validation, probabilities):
     scores = probabilities.max(axis=1)
     visible = np.array([has_hand(s.features) for s in validation])
     best = (-1.0, 0.5)
-    for threshold in np.linspace(0.35, 0.98, 64):
+    # Each distinct observed score changes which validation clips pass.
+    for threshold in np.unique(np.append(scores[visible], 1.0)):
         accepted = visible & (scores >= threshold)
         recalls = [np.mean((accepted & (guesses == label))[actual == label]) for label in labels]
         rejection = np.mean(~accepted[actual == OTHER])

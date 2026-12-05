@@ -6,15 +6,16 @@ import tkinter as tk
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from tkinter import ttk
+from tkinter.scrolledtext import ScrolledText
 
 import cv2
 from PIL import Image, ImageTk
 
 from features import extract_clip
-from project import CLASSIFIER, LABELS, OTHER, SAMPLES, phrase
+from project import CLASSIFIER, LABELS, OTHER, phrase
 from recognition import Recognizer
 from speech import speak
-from training.dataset import load_samples, save_sample
+from training.dataset import iter_samples, save_sample
 
 INK, TEAL, PAPER = "#173b40", "#07665f", "#f3f7f6"
 APP_NAME = "Sign Language to Speech"
@@ -92,27 +93,31 @@ class SignApp:
             widget.destroy()
         self.switch.configure(text="Recognition mode" if self.collect else "Collect samples")
         self.capture_button.configure(text="Record sample" if self.collect else "Capture sign")
+        self.collection_fields = []
         if self.collect:
             self.heading("Record training samples")
             for title, var in (("Participant ID", self.signer), ("Session", self.session)):
                 tk.Label(self.panel, text=title, bg="white").pack(anchor="w")
-                ttk.Entry(self.panel, textvariable=var).pack(fill="x", pady=(2, 9))
+                field = ttk.Entry(self.panel, textvariable=var)
+                field.pack(fill="x", pady=(2, 9))
+                self.collection_fields.append(field)
             tk.Label(self.panel, text="Sign to record", bg="white").pack(anchor="w")
-            ttk.Combobox(self.panel, textvariable=self.label, state="readonly",
-                         values=[*LABELS, OTHER]).pack(fill="x", pady=(2, 8))
+            field = ttk.Combobox(self.panel, textvariable=self.label, state="readonly",
+                                 values=[*LABELS, OTHER])
+            field.pack(fill="x", pady=(2, 8))
+            self.collection_fields.append(field)
             self.counter_text = tk.StringVar()
             tk.Label(self.panel, textvariable=self.counter_text, bg="white", fg=TEAL).pack(anchor="w")
             try:
-                if SAMPLES.exists() and next(SAMPLES.glob("*.npz"), None):
-                    self.counts = Counter((s.signer, s.label) for s in load_samples())
+                self.counts = Counter((s.signer, s.label) for s in iter_samples())
                 self.status.set("Choose a label, then record one complete performance.")
             except (OSError, ValueError) as error:
                 self.status.set(str(error))
         else:
             self.heading("Your message")
-            self.message = tk.Label(self.panel, text="", bg="#edf5f2", fg=INK, anchor="nw",
-                                    justify="left", wraplength=255, font=("Segoe UI", 16),
-                                    padx=10, pady=10)
+            self.message = ScrolledText(self.panel, height=5, width=22, wrap="word",
+                                        bg="#edf5f2", fg=INK, font=("Segoe UI", 16),
+                                        padx=10, pady=10, relief="flat", state="disabled")
             self.message.pack(fill="both", expand=True, pady=(0, 10))
             bar = tk.Frame(self.panel, bg="white")
             bar.pack(fill="x")
@@ -124,7 +129,11 @@ class SignApp:
                             else "First run: collect samples and train the classifier to enable recognition.")
 
     def refresh_message(self):
-        self.message.configure(text=" ".join(phrase(x) for x in self.entries) or "Your signs will appear here.")
+        self.message.configure(state="normal")
+        self.message.delete("1.0", "end")
+        self.message.insert("end", " ".join(phrase(x) for x in self.entries) or "Your signs will appear here.")
+        self.message.see("end")
+        self.message.configure(state="disabled")
 
     def undo(self):
         if self.entries:
@@ -172,6 +181,7 @@ class SignApp:
         self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         self.camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         self.camera_button.configure(text="Stop camera")
+        self.root.focus_set()
         self.status.set("Camera ready.")
 
     def shortcut(self, event):
@@ -196,6 +206,8 @@ class SignApp:
         self.frames = []
         self.start = time.monotonic() + 1.5
         self.state = "capture"
+        for field in self.collection_fields:
+            field.state(["disabled"])
         self.switch.state(["disabled"])
         self.capture_button.state(["disabled"])
         self.camera_button.state(["disabled"])
@@ -212,6 +224,8 @@ class SignApp:
 
     def unlock(self):
         self.state = "idle"
+        for field in self.collection_fields:
+            field.state(["!disabled"])
         for button in (self.switch, self.capture_button, self.camera_button):
             button.state(["!disabled"])
 
@@ -249,9 +263,12 @@ class SignApp:
             key = (self.signer.get().strip().casefold(), self.label.get())
             self.counter_text.set(f"{self.counts[key]} samples for this participant and sign")
         if self.camera is not None:
-            ok, frame = self.camera.read()
+            try:
+                ok, frame = self.camera.read()
+            except cv2.error:
+                ok, frame = False, None
             now = time.monotonic()
-            if not ok:
+            if not ok or frame is None or frame.size == 0:
                 self.release_camera()
                 if self.state == "capture":
                     self.unlock()
