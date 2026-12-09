@@ -1,6 +1,7 @@
 """Regression checks use temporary fixtures, never the team's stored data or model."""
 import contextlib
 import io
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -9,15 +10,52 @@ from zipfile import ZipFile
 
 import numpy as np
 
+from camera_preview import FINGERS, draw_hands
 from features import HAND_WIDTH, SHAPE, extract_clip, frame_features, has_hand
-from project import LABELS, OTHER, phrase
+from project import DEMO_LABELS, LABELS, OTHER, phrase
 from recognition import Recognizer
+from starter import STATIC_LABELS, clip_label
 from training.dataset import Sample, load_samples, save_sample
+from training.dialog import recording_rows
 from training.evaluate_model import evaluate
 from training.train_model import calibrate, train
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_preview_draws_both_hand_skeletons_and_leaves_empty_frames_clear(self):
+        canvas = np.zeros((201, 401, 3), np.uint8)
+        draw_hands(canvas, [])
+        self.assertFalse(canvas.any())
+        hands = []
+        for dx in (0, 200):
+            points = [(dx + 80, 165)]
+            for finger in range(5):
+                points.extend((dx + 20 + 30 * finger, 125 - 24 * joint) for joint in range(4))
+            hands.append([SimpleNamespace(x=x / 400, y=y / 200) for x, y in points])
+        draw_hands(canvas, hands)
+        for dx in (0, 200):
+            for finger, (_, color) in enumerate(FINGERS):
+                x = dx + 20 + 30 * finger
+                np.testing.assert_array_equal(canvas[53, x], color)  # fingertip
+                np.testing.assert_array_equal(canvas[65, x], color)  # connecting line
+            np.testing.assert_array_equal(canvas[165, dx + 80], [241, 78, 76])
+
+    def test_starter_requires_a_held_pose_or_a_sideways_wave(self):
+        for pose, label in STATIC_LABELS.items():
+            self.assertEqual(clip_label([(pose, None)] * 8 + [(None, None)] * 2), label)
+        self.assertIsNone(clip_label([("Thumb_Up", None)] * 3 + [(None, None)] * 7))
+
+        def palm(xs, ys):
+            return [("Open_Palm", (x, y, .12)) for x, y in zip(xs, ys)]
+
+        outward = np.linspace(.3, .55, 6)
+        wave = [*outward, *outward[::-1]]
+        self.assertEqual(clip_label(palm(wave, [.5] * 12)), "HI")
+        self.assertIsNone(clip_label(palm([.5] * 12, wave)))
+        self.assertIsNone(clip_label(palm([.5] * 12, [.5] * 12)))
+        self.assertIsNone(clip_label(palm(outward, [.5] * 6)))
+        self.assertIsNone(clip_label(palm(outward, [.5] * 6) + [(None, None)] + palm(outward[::-1], [.5] * 6)))
+
     def test_both_detected_hands_survive_ambiguous_handedness(self):
         def hand(x):
             return [SimpleNamespace(x=x, y=i / 100, z=0) for i in range(21)]
@@ -65,11 +103,23 @@ class WorkflowTests(unittest.TestCase):
                 Recognizer(path)
 
     def test_vocabulary(self):
-        self.assertEqual(len(set(LABELS)), 18)
+        self.assertEqual(len(set(LABELS)), 23)
+        self.assertEqual(DEMO_LABELS, ("HI", "THUMBS_UP", "THUMBS_DOWN"))
+        for label, text in (("HI", "Hi."), ("THUMBS_UP", "Thumbs up."), ("THUMBS_DOWN", "Thumbs down."),
+                            ("STOP", "Stop."), ("FINISHED", "Finished.")):
+            self.assertIn(label, LABELS)
+            self.assertEqual(phrase(label, spoken=True), text)
         self.assertEqual(phrase("HELP_ME"), "I need help.")
         self.assertEqual(phrase("AGAIN"), "Please repeat that.")
         self.assertEqual(phrase("0"), "0")
         self.assertEqual(phrase("0", spoken=True), "zero")
+
+    def test_training_checklist_keeps_people_separate(self):
+        counts = Counter({("57", "HI"): 3, ("a", "HI"): 1, ("c", "HI"): 2,
+                          ("d", "THUMBS_UP"): 7, ("a", OTHER): 4, ("c", OTHER): 5})
+        self.assertEqual(recording_rows(counts, DEMO_LABELS, "c", "d"),
+                         [("HI", 4, 2, 0), ("THUMBS_UP", 0, 0, 7),
+                          ("THUMBS_DOWN", 0, 0, 0), (OTHER, None, 5, 0)])
 
     def test_real_tracker_rejects_empty_scene(self):
         blank = np.zeros((120, 160, 3), np.uint8)
@@ -103,7 +153,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(predictor.predict(np.zeros(SHAPE, np.float32)), (None, 0.0))
             report = evaluate(predictor, rows, folder)
             self.assertIn("Held-out signer: d", (report / "summary.txt").read_text())
-            self.assertEqual(len((report / "attempts.csv").read_text().splitlines()), 20)
+            self.assertEqual(len((report / "attempts.csv").read_text().splitlines()), len(LABELS) + 2)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,8 @@ from project import CLASSIFIER, LABELS, OTHER
 from recognition import METADATA
 from training.dataset import load_samples
 
+DEFAULT_EPOCHS = 65
+
 
 def require_labels(samples, labels, name):
     missing = sorted(set(labels) - {s.label for s in samples})
@@ -35,7 +37,7 @@ def calibrate(labels, validation, probabilities):
     return best[1]
 
 
-def train(samples, labels, validation_id, test_id, epochs, path=CLASSIFIER):
+def train(samples, labels, validation_id, test_id, epochs=DEFAULT_EPOCHS, path=CLASSIFIER):
     if validation_id == test_id or not validation_id or not test_id:
         raise ValueError("Choose different IDs for the validation and final test signers.")
     if len(labels) < 2 or len(set(labels)) != len(labels):
@@ -85,7 +87,7 @@ def main():
     parser.add_argument("--validation-signer", required=True)
     parser.add_argument("--test-signer", required=True)
     parser.add_argument("--labels", nargs="+", choices=LABELS, default=LABELS)
-    parser.add_argument("--epochs", type=int, default=65)
+    parser.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS)
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("Epoch count must be positive.")

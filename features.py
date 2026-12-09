@@ -1,4 +1,4 @@
-"""Shared two-hand feature extraction. Frames are mirrored in this module only."""
+"""Shared camera orientation and two-hand feature extraction."""
 import numpy as np
 
 from project import LANDMARKER
@@ -42,30 +42,59 @@ def has_hand(sequence):
     return int(present.sum()) >= STEPS // 4
 
 
-def extract_clip(frames):
-    """Sample by elapsed time; preserve missing frames, both slots and wrist paths."""
+def dominant_hand_first(sequence):
+    """Align left- and right-handed performances for the public-data classifier."""
+    hands = sequence.copy().reshape(STEPS, 2, HAND_WIDTH)
+    # Prefer the hand visible for more of the clip, with height as a tie breaker.
+    presence = hands[:, :, 0]
+    activity = (presence * (1.25 - .5 * hands[:, :, 2])).sum(axis=0)
+    if activity[0] > activity[1]:
+        hands[:, :, 1] = presence - hands[:, :, 1]
+        hands[:, :, 4::3] *= -1
+    else:
+        hands = hands[:, ::-1]
+    return hands.reshape(SHAPE)
+
+
+def mirrored_rgb(frame):
     import cv2
-    import mediapipe as mp
+    return cv2.cvtColor(cv2.flip(frame, 1), cv2.COLOR_BGR2RGB)
+
+
+def make_hand_tracker():
     from mediapipe.tasks.python import vision, BaseOptions
 
-    if len(frames) < 6 or frames[-1][0] - frames[0][0] < 1.3:
-        raise ValueError("Too few camera frames. Please capture the sign again.")
     if not LANDMARKER.is_file():
         raise FileNotFoundError("Hand tracker is missing. Run setup.ps1 once.")
     options = vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_buffer=LANDMARKER.read_bytes()),
         running_mode=vision.RunningMode.VIDEO, num_hands=2,
     )
+    return vision.HandLandmarker.create_from_options(options)
+
+
+def video_frames(frames):
+    """Yield each sampled image once, its timestamp, and how many time steps use it."""
+    import mediapipe as mp
+
+    if len(frames) < 6 or frames[-1][0] - frames[0][0] < 1.3:
+        raise ValueError("Too few camera frames. Please capture the sign again.")
     times = np.array([t for t, _ in frames])
     targets = np.linspace(times[0], times[-1], STEPS)
     indices = np.abs(times[:, None] - targets).argmin(axis=0)
-    detected = {}
+    unique, repeats = np.unique(indices, return_counts=True)
+    for index, count in zip(unique, repeats):
+        rgb = mirrored_rgb(frames[index][1])
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        yield image, int((times[index] - times[0]) * 1000), count
+
+
+def extract_clip(frames):
+    """Preserve missing frames, both slots and wrist paths for the team classifier."""
+    sequence = []
     previous = None
-    with vision.HandLandmarker.create_from_options(options) as tracker:
-        for index in np.unique(indices):
-            rgb = cv2.cvtColor(cv2.flip(frames[index][1], 1), cv2.COLOR_BGR2RGB)
-            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            at_ms = int((times[index] - times[0]) * 1000)
+    with make_hand_tracker() as tracker:
+        for image, at_ms, count in video_frames(frames):
             previous = frame_features(tracker.detect_for_video(image, at_ms), previous)
-            detected[index] = previous
-    return np.stack([detected[index] for index in indices])
+            sequence.extend([previous] * count)
+    return np.stack(sequence)

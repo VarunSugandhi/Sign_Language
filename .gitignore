@@ -4,4 +4,6 @@ __pycache__/
 data/samples/
 results/
 models/*.keras
+!models/public_signs.keras
+models/gesture_recognizer.task
 *.partial

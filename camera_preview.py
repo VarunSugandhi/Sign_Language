@@ -1,0 +1,53 @@
+"""Draw a skeleton on the exact camera image that produced its landmarks."""
+import cv2
+
+from features import make_hand_tracker, mirrored_rgb
+
+# RGB colors run from thumb to little finger, matching the camera preview.
+FINGERS = (
+    ((1, 2, 3, 4), (255, 220, 177)),
+    ((5, 6, 7, 8), (187, 115, 233)),
+    ((9, 10, 11, 12), (255, 199, 38)),
+    ((13, 14, 15, 16), (88, 225, 99)),
+    ((17, 18, 19, 20), (60, 151, 246)),
+)
+PALM = ((0, 1), (0, 5), (5, 9), (9, 13), (13, 17), (17, 0))
+
+
+def draw_hands(rgb, hands):
+    height, width = rgb.shape[:2]
+    radius = max(3, round(min(width, height) / 108))
+    for hand in hands:
+        points = [(round(p.x * (width - 1)), round(p.y * (height - 1))) for p in hand]
+        for start, end in PALM:
+            cv2.line(rgb, points[start], points[end], (166, 178, 183), radius, cv2.LINE_AA)
+        colors = [(241, 78, 76)] * 21
+        for joints, color in FINGERS:
+            for start, end in zip(joints, joints[1:]):
+                cv2.line(rgb, points[start], points[end], color, max(2, radius - 1), cv2.LINE_AA)
+                colors[end] = color
+        for point, color in zip(points, colors):
+            cv2.circle(rgb, point, radius + 1, (255, 255, 255), -1, cv2.LINE_AA)
+            cv2.circle(rgb, point, radius, color, -1, cv2.LINE_AA)
+
+
+class HandPreview:
+    """One video tracker per camera session. Used on the preview worker only."""
+    def __init__(self):
+        self.tracker = None
+
+    def render(self, frame, timestamp_ms):
+        import mediapipe as mp
+
+        if self.tracker is None:
+            self.tracker = make_hand_tracker()
+        rgb = mirrored_rgb(frame)
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        result = self.tracker.detect_for_video(image, timestamp_ms)
+        draw_hands(rgb, result.hand_landmarks)
+        return rgb, len(result.hand_landmarks)
+
+    def close(self):
+        if self.tracker is not None:
+            self.tracker.close()
+            self.tracker = None
