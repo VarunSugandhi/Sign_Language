@@ -10,8 +10,10 @@ from training.train_model import require_labels
 
 
 def evaluate(recognizer, samples, folder=RESULTS):
-    labels = recognizer.labels
-    signer = recognizer.config["test_signer"]
+    labels = recognizer.config.get("evaluation_labels", recognizer.labels)
+    signer = recognizer.config.get("test_signer")
+    if not signer:
+        raise ValueError("Choose a final test participant in Teach signs when training on your recordings.")
     if signer in [*recognizer.config["train_signers"], recognizer.config["validation_signer"]]:
         raise ValueError("Test signer overlaps development data.")
     rows = [s for s in samples if s.signer == signer and s.label in (*labels, OTHER)]
@@ -28,7 +30,7 @@ def evaluate(recognizer, samples, folder=RESULTS):
         writer.writerows(predictions)
     with (run / "confusion.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
-        columns = [*labels, "RETRY"]
+        columns = [*recognizer.labels, "RETRY"]
         writer.writerow(["actual / predicted", *columns])
         for label in [*labels, OTHER]:
             guesses = [g for _, actual, g, _ in predictions if actual == label]

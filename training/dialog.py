@@ -1,8 +1,8 @@
 """Training controls for the desktop app."""
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
-from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, sign_name
+from project import DEMO_LABELS, LABELS, OTHER, sign_name
 from training.dataset import load_samples
 from training.train_model import train
 
@@ -21,7 +21,7 @@ def recording_rows(counts, labels, validation, test):
 class TrainingDialog(tk.Toplevel):
     def __init__(self, parent, counts, executor, on_trained):
         super().__init__(parent)
-        self.title("Train your team's model")
+        self.title("Update the sign model")
         self.transient(parent)
         self.counts = counts
         self.executor = executor
@@ -34,12 +34,12 @@ class TrainingDialog(tk.Toplevel):
 
         panel = ttk.Frame(self, padding=16)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="Train your team's model", font=("Segoe UI", 14, "bold")).pack(anchor="w")
-        ttk.Label(panel, wraplength=480, text="Choose which signs to learn from your labeled recordings. "
-                  "Training saves a separate team model.").pack(anchor="w", pady=4)
+        ttk.Label(panel, text="Update the sign model", font=("Segoe UI", 14, "bold")).pack(anchor="w")
+        ttk.Label(panel, wraplength=480, text="Choose the signs you recorded. Your recordings update the same "
+                  "model you use in Sign & speak.").pack(anchor="w", pady=4)
         self.fields = []
         plan = ttk.Combobox(panel, textvariable=self.plan, state="readonly",
-                            values=("Three signs", "Full vocabulary"))
+                            values=("Three signs", "Full vocabulary", *(sign_name(label) for label in LABELS)))
         plan.pack(fill="x", pady=(4, 8))
         self.fields.append(plan)
         ids = ttk.Frame(panel)
@@ -78,7 +78,13 @@ class TrainingDialog(tk.Toplevel):
         self.grab_set()
 
     def selection(self):
-        labels = DEMO_LABELS if self.plan.get() == "Three signs" else LABELS
+        choice = self.plan.get()
+        if choice == "Three signs":
+            labels = DEMO_LABELS
+        elif choice == "Full vocabulary":
+            labels = LABELS
+        else:
+            labels = tuple(label for label in LABELS if sign_name(label) == choice)
         return labels, self.validation.get().strip().casefold(), self.test.get().strip().casefold()
 
     def refresh(self, *_):
@@ -103,10 +109,6 @@ class TrainingDialog(tk.Toplevel):
         self.start.state(["disabled"] if message else ["!disabled"])
 
     def start_training(self):
-        if CLASSIFIER.exists() and not messagebox.askyesno(
-                "Replace team model?", "A successful run will replace your saved team model. Continue?",
-                parent=self):
-            return
         labels, validation, test = self.selection()
         for field in (*self.fields, self.start, self.back):
             field.state(["disabled"])
@@ -114,7 +116,7 @@ class TrainingDialog(tk.Toplevel):
         self.status.set("Training on your recordings. This window will return to recognition when the model is ready.")
 
         def fit():
-            train(load_samples(), labels, validation, test)
+            return train(load_samples(), labels, validation, test)
 
         self.future = self.executor.submit(fit)
         self.after(200, self.finish_training)
@@ -124,13 +126,12 @@ class TrainingDialog(tk.Toplevel):
             self.after(200, self.finish_training)
             return
         try:
-            self.future.result()
+            labels = self.future.result()
         except Exception as error:
             self.protocol("WM_DELETE_WINDOW", self.destroy)
             for field in (*self.fields, self.start, self.back):
                 field.state(["!disabled"])
             self.status.set(f"Training failed. {error}")
             return
-        labels, _, _ = self.selection()
         self.destroy()
         self.on_trained(labels)

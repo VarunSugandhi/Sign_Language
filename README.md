@@ -17,48 +17,53 @@ Department of Computer Science & Design
 
 ## About the project
 
-Sign Language to Speech is a Windows desktop app that helps a signer communicate a short message to someone unfamiliar with American Sign Language (ASL). The signer performs one expression or digit in front of a webcam, reviews the English text, and presses **Speak** to play it through the laptop speakers. For example, capturing *Hello* and then *Help me* produces “Hello. I need help.”
+Sign Language to Speech is a Windows desktop app that helps a signer communicate a short message to someone unfamiliar with American Sign Language (ASL). The signer performs one expression or digit in front of a webcam, reviews the English text, and presses **Speak** to play it through the laptop speakers. Capturing *Hello* and then *Thank you* produces “Hello. Thank you.”
 
-After setup, the **starter model** lets you try **Thumbs up**, **Thumbs down**, **I love you**, and a **Hi** wave immediately. For the full project, your team can teach a separate model **13 expressions and gestures plus the 10 digits (0–9)**. Training, recognition, and speech run offline.
+The app opens with one trained classifier for **22 signs**, including 12 expressions and gestures and the ten digits **0–9**. **Teach signs** updates the same classifier. Training, recognition, and speech run offline after setup and any dataset downloads.
 
 | Sign | English output | Sign | English output |
 | --- | --- | --- | --- |
 | Hello | Hello. | Come here | Come here. |
 | Thank you | Thank you. | Yes | Yes. |
 | I love you | I love you. | No | No. |
-| Help me | I need help. | Again / Repeat | Please repeat that. |
+| Finished | Finished. | Again / Repeat | Please repeat that. |
 | Hi | Hi. | Stop | Stop. |
 | Thumbs up | Thumbs up. | Thumbs down | Thumbs down. |
-| Finished | Finished. | | |
 
-The included **Dataset model** was trained on all ten digits and nine expressions. For example, capturing **7** adds `7` to the message and **Speak** reads “seven.”
+Capturing **7** adds `7` to the message and **Speak** reads “seven.” **Help me** is available to record in **Teach signs** and needs labeled team recordings before the classifier can recognize it.
 
 ### Trained model and evaluation
 
-Choose **Dataset model** for Hello, Thank you, I love you, Come here, Yes, No, Again, Stop, Finished, or a digit. Choose **Starter model** for Hi, Thumbs up, Thumbs down, or I love you. **Help me** needs additional examples from the team.
+The first training runs used videos from ASL Citizen and additional videos and photos for digit 5. The classifier then trained on 4,828 usable Kaggle digit photos. It learned Hi, Thumbs up, and Thumbs down from Jester webcam recordings. The latest update added 242 usable training clips, including 70 for Hi, 109 for Thumbs up, and 63 for Thumbs down. [ASL Citizen](https://www.microsoft.com/en-us/research/project/asl-citizen/) · [WLASL](https://dxli94.github.io/WLASL/) · [Sign Language Digits Dataset](https://github.com/ardamavi/Sign-Language-Digits-Dataset) · [Kaggle digit dataset](https://www.kaggle.com/datasets/rayeed045/american-sign-language-digit-dataset) · [Jester dataset](https://www.qualcomm.com/developer/software/jester-dataset)
 
-The model learned from isolated sign videos in ASL Citizen (Desai et al., 2023). Digit 5 uses additional videos from WLASL (Li et al., 2020) and still images from the Sign Language Digits Dataset (Mavi, 2020). Training used the digit photos as held poses. The public video datasets supplied signer-separated training, validation, and test partitions. [ASL Citizen](https://www.microsoft.com/en-us/research/project/asl-citizen/) · [WLASL](https://dxli94.github.io/WLASL/) · [Sign Language Digits Dataset](https://github.com/ardamavi/Sign-Language-Digits-Dataset)
+These results compare the classifier before and after the latest update on recordings held out from training and model selection.
 
-On 223 held-out recordings of supported signs, the app recognized 177 correctly (79.4%), requested a retry on 40 and gave a different sign on 6. It rejected 29 of 48 unrelated clips. The single held-out clip for digit 5 triggered a retry. These scores describe this dataset evaluation. Check performance with each teammate on the demonstration webcam.
+| Test recordings | Before latest training | After latest training |
+| --- | ---: | ---: |
+| Digits and the original nine expressions | 178/223 (79.8%) | 180/223 (80.7%) |
+| Hi | 13/16 | 14/16 |
+| Thumbs up | 11/25 | 11/25 |
+| Thumbs down | 18/26 | 21/26 |
+| Unrelated movements correctly rejected | 33/48 | 32/48 |
+
+The hand tracker missed the hand in 11 of the 25 Thumbs up test clips. In the team's 11 saved webcam clips, the updated classifier recognized five of seven digit clips and all four thumbs-up and thumbs-down clips.
 
 ### How recognition works
 
-OpenCV captures a two-second webcam clip. The starter uses Google's pretrained MediaPipe Gesture Recognizer for three held poses. For **Hi**, the app checks that an open hand moves sideways and comes back during the clip. [MediaPipe Gesture Recognizer](https://developers.google.com/edge/mediapipe/solutions/vision/gesture_recognizer)
-
-For team training, the bundled hand tracker measures finger positions and wrist movement for up to two hands. Each time you select a label and record, the app saves an example of what that sign looks like. **Train model** builds a TensorFlow/Keras classifier from those examples and saves it as `sign_classifier.keras`. The team creates this file through training. Both recognition modes show the accepted text and use an installed Windows voice to speak it.
+OpenCV captures a two-second webcam clip. The bundled MediaPipe hand tracker extracts landmarks and wrist motion for up to two hands. The TensorFlow/Keras classifier predicts the sign, and the app adds predictions that meet its confidence threshold to the message. **Speak** reads that message using an installed Windows voice. The classifier and hand tracker are packaged in `models/public_signs.keras`.
 
 ## Set up and run on Windows
 
 You need **64-bit Python 3.13** with Tcl/Tk, a webcam, speakers, and an internet connection for the one-time setup. Git is optional if you already have a copy of the project folder.
 
-1. **Get the project.** If you already have the files, open PowerShell in the folder containing `setup.ps1` and go to step 2. To get a copy from GitHub once the project files are published, run:
+1. **Get the project.** If you already have the files, open PowerShell in the folder containing `setup.ps1` and go to step 2. To get a copy from GitHub, run the following commands.
 
    ```powershell
    git clone https://github.com/VarunSugandhi/Sign_Language.git
    cd Sign_Language
    ```
 
-2. **Install the dependencies once per laptop.** Setup creates a Python environment, installs the packages, and verifies the hand tracker and starter gesture model. If you used an earlier version of the app, run setup again to get the starter model.
+2. **Install the dependencies once per laptop.** Setup creates a Python environment, installs the packages, and verifies the installed model bundle.
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\setup.ps1
@@ -74,9 +79,7 @@ You need **64-bit Python 3.13** with Tcl/Tk, a webcam, speakers, and an internet
 
 ### Try your first sign
 
-The app opens in **Sign & speak**. On a fresh setup, **Dataset model** is selected. For a first try with a thumbs up, select **Starter model** under **Signs you can try** and click **Start camera**. When your hand enters the frame, colored lines and joint markers follow your fingers. Click **Capture sign**. When you see **Sign now**, hold a thumbs up through the two-second recording. When **Thumbs up.** appears, click **Speak**.
-
-Open **Teach signs** to record examples or train your team model. You can return to **Sign & speak** to continue your message. If a teammate has already trained the team model, copy their `sign_classifier.keras` into your workspace’s `models` folder and reopen the app. When both models are installed, the app opens with **Team model**. Use the selector under **Signs you can try** to switch models. [Workspace locations](#workspace-locations) · [Team training walkthrough](#collect-samples-and-train-the-model)
+The app opens in **Sign & speak**. Click **Start camera** and wait for the colored lines and joint markers to appear on your hand. Choose a gesture from **Signs you can try**, such as **Hi**. Click **Capture sign**. When you see **Sign now**, wave your open hand side to side. When **Hi.** appears in the message, click **Speak**.
 
 ## Build and speak a message
 
@@ -99,7 +102,7 @@ If Windows selects the wrong webcam, close the app and try the next camera index
 
 For consistent recordings, everyone should use the sideways wave for `HI` and a flat hand moving outward from the forehead for `HELLO`. The app uses these two greeting forms to choose the English wording. [HI wave](https://www.lifeprint.com/asl101/pages-signs/h/hello.htm) · [HELLO demonstration](https://www.handspeak.com/word/1015/)
 
-### Train your own version of three gestures
+### Record examples with your team
 
 Use one laptop and take turns in front of the camera. Change **Participant ID** when the person changes. These counts are suggested starting points. The training window shows your actual counts.
 
@@ -113,41 +116,45 @@ Choose **Other movement** to record `OTHER` examples, such as adjusting a sleeve
 
 ### Train and try the model
 
-1. In **Teach signs**, click **Review recordings & train** and leave **Three signs** selected. Set **Validation participant** to C and **Final test participant** to D, or enter the IDs your teammates actually used. The app pools the remaining participants for training.
+1. In **Teach signs**, click **Review recordings & train**. Select **Three signs** for Hi, Thumbs up, and Thumbs down, or choose a single sign or **Full vocabulary**. Set **Validation participant** to C and **Final test participant** to D, or enter the IDs your teammates actually used. The app pools the remaining participants for training. Use a final tester whose recordings have never been used for training or validation.
 2. The training window names the next missing example and who should record it. Click **Back to recording**, record the example, and reopen **Review recordings & train** to check progress. Only validation needs **Other movement** at this stage. You can leave the **Final test** column at zero until evaluation.
-3. Click **Train model** inside the window. The app fits the classifier, saves it, and returns to recognition with **Team model** selected. If a team model already exists, the app asks before replacing it.
+3. Click **Train model**. The app continues from the weights in `models/public_signs.keras`, saves the update there, and returns to **Sign & speak**.
 4. Start the camera if needed. Click **Capture sign**, wait for **Sign now**, and wave. When **Hi.** appears, click **Speak**. Test thumbs up and thumbs down the same way. If signs get mixed up, collect more varied examples from the training participants and train again.
 
 ### Expand to all signs and digits
 
-Record each remaining sign and digit for the training and validation participants. Choose **Full vocabulary** in the training window to see the counts and train all 23 labels together. Reuse the three gestures you already recorded. Check the movement for the two new everyday signs before recording them. [STOP](https://www.lifeprint.com/asl101/pages-signs/s/stop.htm) · [FINISHED](https://www.lifeprint.com/asl101/pages-signs/f/finish.htm)
+To add **Help me**, choose it in **Teach signs** and record examples with both training and validation participants. Use **Full vocabulary** when your team has training and validation recordings for all 23 labels. [STOP](https://www.lifeprint.com/asl101/pages-signs/s/stop.htm) · [FINISHED](https://www.lifeprint.com/asl101/pages-signs/f/finish.htm)
 
 The team can use these demonstrations to agree on the remaining sign forms. [ASL University lessons](https://www.lifeprint.com/asl101/lessons/lessons.htm) · [Directional HELP](https://www.lifeprint.com/asl101/pages-signs/h/help.htm) · [AGAIN](https://www.lifeprint.com/asl101/pages-signs/a/again.htm) · [ASL digits](https://www.lifeprint.com/asl101/pages-signs/n/numbers1-10.htm)
 
-### Optional PowerShell commands
+### Continue training with a dataset
 
-On the training laptop, the prepared landmark files are in `results/public-training`. To reuse them and add a sign, record the new sign with training participants and with a separate validation participant. Reserve a different participant for testing. The following example saves a new **Team model** and preserves the included **Dataset model**. Replace C and D with the actual participant IDs.
+For more examples of signs the classifier already knows, run `training.update_model` on the training laptop with the prepared replay data in `results/public-training`. The updater starts from the saved weights, mixes the new examples with earlier training data, and validates the update before saving it to `models/public_signs.keras`. It skips a dataset the same model has already fully used.
+
+The following commands prepare the Kaggle ZIP and include all usable photos in training. Separate validation videos guide model selection. The bundled classifier has already completed this pass. [American Sign Language Digit Dataset on Kaggle](https://www.kaggle.com/datasets/rayeed045/american-sign-language-digit-dataset)
 
 ```powershell
-.\run.cmd -m training.train_public_model results/public-training --team-labels HELP_ME --validation-signer C --test-signer D
+.\run.cmd -m training.prepare_digit_photos "$env:USERPROFILE\Downloads\american-sign-language-digit-dataset.zip" results/digit-update/photos.npz
+.\run.cmd -m training.update_model results/digit-update/photos.npz --source "Kaggle ASL Digits (rayeed045)" --include-reserved --epochs 8
 ```
 
-This optional retraining command uses the local data cache. A fresh clone can run the included model immediately after setup.
+For another source, prepare an NPZ with the arrays `features` (`N × 134` for held poses or `N × 24 × 134` for clips), `labels` (one existing label per example), and `schema` (the project's feature schema number). Run `training.update_model` with that file and its source name. By default the updater reserves some examples for validation. The replay cache under `results/public-training` is local to the training laptop. The GitHub repository includes the trained classifier for immediate use after setup.
 
-The equivalent command for a three-sign team model is below. Change the labels after `--labels` to train a different subset of two or more signs.
+### Train and evaluate from PowerShell
+
+The following example updates the shared classifier with your three recorded gestures. Replace C and D with the actual participant IDs. Change the labels after `--labels` to select other recorded signs, or omit the flag for all 23 labels.
 
 ```powershell
 .\run.cmd -m training.train_model --validation-signer C --test-signer D --labels HI THUMBS_UP THUMBS_DOWN
 ```
 
-Omit `--labels` to train the full vocabulary. After participant D records fresh examples of every sign in the saved model plus `OTHER`, run the evaluation.
+After participant D records fresh examples of the selected signs plus `OTHER`, run the evaluation.
 
 ```powershell
-.\run.cmd -m training.train_model --validation-signer C --test-signer D
 .\run.cmd -m training.evaluate_model
 ```
 
-Each successful command-line training run saves the new team classifier. Restart the app after training from PowerShell. Evaluation writes a per-label summary, a confusion matrix, and a CSV of individual attempts. Use these results to report recognition accuracy on the held-out signer.
+Restart the app after training from PowerShell to load the updated classifier. Evaluation writes a per-label summary, a confusion matrix, and a CSV of individual attempts for the final test participant.
 
 ## Workspace locations
 
@@ -156,7 +163,6 @@ By default, the app stores team data under `%LOCALAPPDATA%\BCG586-ASL\workspace`
 | Path inside the workspace | Contents |
 | --- | --- |
 | `data\samples\` | One labeled `.npz` landmark file per recording |
-| `models\sign_classifier.keras` | Trained classifier, label order, and confidence threshold |
 | `results\` | A separate report folder for each evaluation run |
 
 To combine recordings from several laptops, copy their `.npz` files into one workspace’s `data\samples\` folder. To store data elsewhere, set `ASL_WORK_DIR` to the same workspace for collection, training, and evaluation.
@@ -168,8 +174,7 @@ To combine recordings from several laptops, copy their `.npz` files into one wor
 | `app.py` | Desktop interface, webcam preview, and capture controls |
 | `features.py`, `recognition.py`, `speech.py` | Hand features, sign prediction, and offline speech |
 | `training/` | Sample collection, model training, and evaluation |
-| `models/hand_landmarker.task` | Bundled MediaPipe hand tracker for team recordings |
-| `starter.py`, `models/gesture_recognizer.task` | First-run recognition and pretrained asset installed by setup |
+| `models/public_signs.keras` | One sign classifier, bundled hand tracker, label order, and confidence threshold |
 | `tests/` | Workflow checks using temporary fixtures |
 
 Run the automated checks from the project folder:

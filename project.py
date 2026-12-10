@@ -1,16 +1,27 @@
 """Vocabulary and on-disk locations shared by the app and training commands."""
 import os
+from functools import lru_cache
 from pathlib import Path
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 _default_work = Path(os.environ.get("LOCALAPPDATA", ROOT)) / "BCG586-ASL" / "workspace"
 WORK = Path(os.environ.get("ASL_WORK_DIR", _default_work)).resolve()
 SAMPLES = WORK / "data" / "samples"
 RESULTS = WORK / "results"
-CLASSIFIER = WORK / "models" / "sign_classifier.keras"
-LANDMARKER = ROOT / "models" / "hand_landmarker.task"
-STARTER_MODEL = ROOT / "models" / "gesture_recognizer.task"
-DATASET_MODEL = ROOT / "models" / "public_signs.keras"
+CLASSIFIER = ROOT / "models" / "public_signs.keras"
+TRACKER_ASSET = "assets/hand_landmarker.task"
+
+
+@lru_cache(maxsize=1)
+def tracker_bytes(path=CLASSIFIER):
+    """The hand tracker is a feature extractor packaged with the sign classifier."""
+    with ZipFile(path) as bundle:
+        try:
+            return bundle.read(TRACKER_ASSET)
+        except KeyError as error:
+            raise ValueError(f"Hand tracking is missing from {path.name}. Restore the complete model file.") from error
+
 
 PHRASES = {
     "HELLO": "Hello.", "THANK_YOU": "Thank you.", "I_LOVE_YOU": "I love you.",

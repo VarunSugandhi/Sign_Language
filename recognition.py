@@ -4,14 +4,23 @@ from zipfile import BadZipFile, ZipFile
 import numpy as np
 
 from features import SCHEMA, SHAPE, dominant_hand_first, has_hand
-from project import CLASSIFIER, LABELS
+from project import CLASSIFIER, LABELS, TRACKER_ASSET, tracker_bytes
 
 METADATA = "assets/asl_config.json"
 
 
+def save_bundle(model, config, temp, parent):
+    from tensorflow import keras
+
+    keras.Model(model.input, model.output).save(temp, include_optimizer=False)
+    with ZipFile(temp, "a") as bundle:
+        bundle.writestr(METADATA, json.dumps(config))
+        bundle.writestr(TRACKER_ASSET, tracker_bytes(parent))
+
+
 def read_config(path):
     if not path.is_file():
-        raise FileNotFoundError("Train a team model in Teach signs, or use the starter model.")
+        raise FileNotFoundError(f"Missing sign classifier: {path.name}. Restore it from the project.")
     try:
         with ZipFile(path) as bundle:
             config = json.loads(bundle.read(METADATA))

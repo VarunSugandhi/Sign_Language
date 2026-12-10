@@ -1,7 +1,7 @@
 """Shared camera orientation and two-hand feature extraction."""
 import numpy as np
 
-from project import LANDMARKER
+from project import tracker_bytes
 
 STEPS = 24
 HAND_WIDTH = 67  # visible, wrist x/y, palm size, 21 wrist-relative xyz points
@@ -64,10 +64,8 @@ def mirrored_rgb(frame):
 def make_hand_tracker():
     from mediapipe.tasks.python import vision, BaseOptions
 
-    if not LANDMARKER.is_file():
-        raise FileNotFoundError("Hand tracker is missing. Run setup.ps1 once.")
     options = vision.HandLandmarkerOptions(
-        base_options=BaseOptions(model_asset_buffer=LANDMARKER.read_bytes()),
+        base_options=BaseOptions(model_asset_buffer=tracker_bytes()),
         running_mode=vision.RunningMode.VIDEO, num_hands=2,
     )
     return vision.HandLandmarker.create_from_options(options)

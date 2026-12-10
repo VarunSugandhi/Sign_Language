@@ -13,21 +13,14 @@ from PIL import Image, ImageTk
 
 from camera_preview import HandPreview
 from features import extract_clip, mirrored_rgb
-from project import CLASSIFIER, DATASET_MODEL, DEMO_LABELS, LABELS, OTHER, RECORDING_TIPS, STARTER_MODEL, phrase, sign_name
+from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, RECORDING_TIPS, phrase, sign_name
 from recognition import Recognizer, read_config
 from speech import speak
-from starter import STARTER_LABELS, recognize_starter
 from training.dataset import iter_samples, save_sample
 from training.dialog import TrainingDialog
 
 INK, TEAL, PAPER = "#173b40", "#07665f", "#f3f7f6"
 APP_NAME = "Sign Language to Speech"
-STARTER, TEAM, DATASET = "Starter model", "Team model", "Dataset model"
-
-
-def installed_models():
-    return [name for name, path in ((TEAM, CLASSIFIER), (DATASET, DATASET_MODEL), (STARTER, STARTER_MODEL))
-            if path.is_file()]
 
 
 class SignApp:
@@ -40,7 +33,6 @@ class SignApp:
         self.frames = []
         self.entries = []
         self.recognizer = None
-        self.source = tk.StringVar(value=next(iter(installed_models()), STARTER))
         self.model_ready = False
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.audio = ThreadPoolExecutor(max_workers=1)
@@ -161,14 +153,6 @@ class SignApp:
                 self.status.set(str(error))
         else:
             self.heading("Signs you can try")
-            available = installed_models()
-            if self.source.get() not in available:
-                self.source.set(available[0] if available else STARTER)
-            if len(available) > 1:
-                choice = ttk.Combobox(self.panel, textvariable=self.source, state="readonly", values=available)
-                choice.pack(fill="x", pady=(0, 5))
-                choice.bind("<<ComboboxSelected>>", self.show_model)
-                self.capture_fields.append(choice)
             self.model_info = tk.Label(self.panel, bg="white", fg=INK, wraplength=275, justify="left")
             self.model_info.pack(anchor="w", pady=(0, 10))
             self.heading("Your message")
@@ -218,25 +202,17 @@ class SignApp:
         for button in (*self.nav_buttons, self.camera_button):
             button.state(["!disabled"] if idle else ["disabled"])
 
-    def show_model(self, _event=None):
+    def show_model(self):
         try:
-            if self.source.get() != STARTER:
-                path = CLASSIFIER if self.source.get() == TEAM else DATASET_MODEL
-                labels = read_config(path)["labels"]
-                instruction = "Perform one of the listed signs when you see Sign now."
-            else:
-                if not STARTER_MODEL.is_file():
-                    raise FileNotFoundError("Run setup.ps1 once to install the pretrained starter model.")
-                labels = STARTER_LABELS
-                instruction = "Try holding a thumbs up when you see Sign now."
+            labels = read_config(CLASSIFIER)["labels"]
             names = ", ".join(sign_name(label) for label in labels)
-            self.model_info.configure(text=f"{self.source.get()}\n{names}")
-            self.status.set(("Press Capture sign. " + instruction) if self.camera is not None
+            self.model_info.configure(text=names)
+            self.status.set("Press Capture sign. Perform one listed sign when you see Sign now." if self.camera is not None
                             else "Press Start camera to begin. You can capture one sign at a time.")
             self.model_ready = True
         except (OSError, ValueError) as error:
             self.model_info.configure(text=str(error))
-            self.status.set("Open Teach signs to record examples and train a team model.")
+            self.status.set("Restore the trained classifier from your project copy and reopen the app.")
             self.model_ready = False
         self.update_controls()
 
@@ -245,7 +221,6 @@ class SignApp:
 
     def training_complete(self, labels):
         self.recognizer = None
-        self.source.set(TEAM)
         self.collect = False
         self.render_panel()
         self.status.set(f"Model ready for {len(labels)} signs. "
@@ -349,16 +324,13 @@ class SignApp:
         self.update_controls()
         self.root.focus_set()
 
-    def process(self, frames, target, collection, source):
-        if not collection and source == STARTER:
-            return recognize_starter(frames)
+    def process(self, frames, target, collection):
         seq = extract_clip(frames)
         if collection:
             save_sample(seq, *target)
             return None
-        path = CLASSIFIER if source == TEAM else DATASET_MODEL
-        if self.recognizer is None or self.recognizer.path != path:
-            self.recognizer = Recognizer(path)
+        if self.recognizer is None:
+            self.recognizer = Recognizer(CLASSIFIER)
         return self.recognizer.predict(seq)[0]
 
     def unlock(self):
@@ -449,7 +421,7 @@ class SignApp:
                         self.state = "processing"
                         self.status.set("Reading hand movements…")
                         self.pending = self.executor.submit(self.process, self.frames, self.target,
-                                                            self.collect, self.source.get())
+                                                            self.collect)
                         self.frames = []
                 self.update_preview(frame, now)
         self.timer = self.root.after(20, self.tick)

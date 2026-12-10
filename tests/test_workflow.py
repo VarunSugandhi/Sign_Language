@@ -1,6 +1,7 @@
 """Regression checks use temporary fixtures, never the team's stored data or model."""
 import contextlib
 import io
+import shutil
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,13 +13,12 @@ import numpy as np
 
 from camera_preview import FINGERS, draw_hands
 from features import HAND_WIDTH, SHAPE, extract_clip, frame_features, has_hand
-from project import DEMO_LABELS, LABELS, OTHER, phrase
+from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, TRACKER_ASSET, phrase
 from recognition import Recognizer
-from starter import STATIC_LABELS, clip_label
 from training.dataset import Sample, load_samples, save_sample
 from training.dialog import recording_rows
 from training.evaluate_model import evaluate
-from training.train_model import calibrate, train
+from training.train_model import calibrate, expand_vocabulary, train
 
 
 class WorkflowTests(unittest.TestCase):
@@ -40,22 +40,6 @@ class WorkflowTests(unittest.TestCase):
                 np.testing.assert_array_equal(canvas[65, x], color)  # connecting line
             np.testing.assert_array_equal(canvas[165, dx + 80], [241, 78, 76])
 
-    def test_starter_requires_a_held_pose_or_a_sideways_wave(self):
-        for pose, label in STATIC_LABELS.items():
-            self.assertEqual(clip_label([(pose, None)] * 8 + [(None, None)] * 2), label)
-        self.assertIsNone(clip_label([("Thumb_Up", None)] * 3 + [(None, None)] * 7))
-
-        def palm(xs, ys):
-            return [("Open_Palm", (x, y, .12)) for x, y in zip(xs, ys)]
-
-        outward = np.linspace(.3, .55, 6)
-        wave = [*outward, *outward[::-1]]
-        self.assertEqual(clip_label(palm(wave, [.5] * 12)), "HI")
-        self.assertIsNone(clip_label(palm([.5] * 12, wave)))
-        self.assertIsNone(clip_label(palm([.5] * 12, [.5] * 12)))
-        self.assertIsNone(clip_label(palm(outward, [.5] * 6)))
-        self.assertIsNone(clip_label(palm(outward, [.5] * 6) + [(None, None)] + palm(outward[::-1], [.5] * 6)))
-
     def test_both_detected_hands_survive_ambiguous_handedness(self):
         def hand(x):
             return [SimpleNamespace(x=x, y=i / 100, z=0) for i in range(21)]
@@ -70,6 +54,19 @@ class WorkflowTests(unittest.TestCase):
         result.handedness.reverse()
         next_slots = frame_features(result, slots.ravel()).reshape(2, HAND_WIDTH)
         np.testing.assert_allclose(next_slots[:, 1], [.27, .68])
+
+    def test_extending_classifier_copies_every_existing_output_column(self):
+        current = Recognizer()
+        remaining = [label for label in LABELS if label not in current.labels]
+        if not remaining:
+            self.assertIs(expand_vocabulary(current.model, current.labels, current.labels), current.model)
+            return
+        expanded = expand_vocabulary(current.model, current.labels, [*current.labels, remaining[0]])
+        before, bias = current.model.layers[-1].get_weights()
+        after, offsets = expanded.layers[-1].get_weights()
+        np.testing.assert_array_equal(after[:, :len(bias)], before)
+        np.testing.assert_array_equal(offsets[:len(bias)], bias)
+        self.assertIs(expanded.layers[1], current.model.layers[1])
 
     def test_threshold_separates_low_confidence_correct_signs_from_other(self):
         labels = ["0", "1", "2", "3"]
@@ -146,9 +143,15 @@ class WorkflowTests(unittest.TestCase):
         with TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             folder = Path(tmp)
             artifact = folder / "test.keras"
-            train(rows, LABELS, "c", "d", 1, artifact)
+            shutil.copyfile(CLASSIFIER, artifact)
+            original = Recognizer(artifact)
+            train(rows, LABELS, "c", "d", 1, artifact, replay_folder=None)
             predictor = Recognizer(artifact)
-            self.assertEqual(predictor.labels, list(LABELS))
+            self.assertEqual(predictor.labels, list(dict.fromkeys([*original.labels, *LABELS])))
+            self.assertEqual(predictor.config["updates"], original.config["updates"])
+            self.assertEqual(len(list(folder.glob("*.keras"))), 1)
+            with ZipFile(CLASSIFIER) as original_bundle, ZipFile(artifact) as updated_bundle:
+                self.assertEqual(updated_bundle.read(TRACKER_ASSET), original_bundle.read(TRACKER_ASSET))
             self.assertEqual(predictor.config["train_signers"], ["a", "b"])
             self.assertEqual(predictor.predict(np.zeros(SHAPE, np.float32)), (None, 0.0))
             report = evaluate(predictor, rows, folder)
