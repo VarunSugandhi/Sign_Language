@@ -13,7 +13,7 @@ import numpy as np
 
 from camera_preview import FINGERS, draw_hands
 from features import HAND_WIDTH, SHAPE, extract_clip, frame_features, has_hand
-from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, TRACKER_ASSET, phrase
+from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, TRACKER_ASSET, phrase, sign_name
 from recognition import Recognizer
 from training.dataset import Sample, load_samples, save_sample
 from training.dialog import recording_rows
@@ -108,6 +108,9 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(phrase(label, spoken=True), text)
         self.assertEqual(phrase("HELP_ME"), "I need help.")
         self.assertEqual(phrase("AGAIN"), "Please repeat that.")
+        for label, name in (("THUMBS_UP", "Thumbs Up / Like"), ("THUMBS_DOWN", "Thumbs Down / Dislike")):
+            self.assertEqual(sign_name(label), name)
+            self.assertEqual(phrase(label), name + ".")
         self.assertEqual(phrase("0"), "0")
         self.assertEqual(phrase("0", spoken=True), "zero")
 

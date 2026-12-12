@@ -25,15 +25,23 @@ def read_splits(folder):
             if seq.shape != SHAPE or not np.isfinite(seq).all():
                 raise ValueError(f"Invalid landmarks in {name}")
             parts[split].append(Sample(seq, item["label"], signer, name))
-    gestures = folder / "gesture-clips.npz"
-    if gestures.is_file():
+    archives = (
+        ("gesture-clips.npz", "jester", DEMO_LABELS),
+        ("sparsh-clips.npz", "sparsh", ("THUMBS_UP", "THUMBS_DOWN")),
+        ("google-asl-clips.npz", "popsign", ("HELLO", "THANK_YOU", "YES", "NO", "FINISHED")),
+    )
+    for filename, source, allowed_labels in archives:
+        gestures = folder / filename
+        if not gestures.is_file():
+            continue
         with np.load(gestures, allow_pickle=False) as data:
             for seq, label, split, clip_id in zip(data["features"], data["labels"], data["splits"], data["ids"], strict=True):
-                name = "jester-" + str(clip_id)
-                if name in seen or label not in DEMO_LABELS or seq.shape != SHAPE or not np.isfinite(seq).all():
+                name = f"{source}-{clip_id}"
+                if (name in seen or label not in allowed_labels or split not in parts
+                        or seq.shape != SHAPE or not np.isfinite(seq).all()):
                     raise ValueError(f"Invalid or repeated gesture recording {name}.")
                 seen.add(name)
-                parts[str(split)].append(Sample(seq, str(label), "jester-unknown", name))
+                parts[str(split)].append(Sample(seq, str(label), f"{source}-unknown", name))
     return parts
 
 
@@ -68,6 +76,5 @@ if __name__ == "__main__":
     else:
         parts = read_splits(args.folder)
         targets = [label for label in LABELS if any(s.label == label for s in parts["train"])]
-        source = "Jester (Thumb Up, Thumb Down, Shaking Hand)" if (args.folder / "gesture-clips.npz").exists() else "Public sign recordings"
-        fit_recordings(parts["train"], parts["val"], targets, path=CLASSIFIER, source=source,
+        fit_recordings(parts["train"], parts["val"], targets, path=CLASSIFIER, source="Prepared public sign recordings",
                        epochs=args.epochs, replay_folder=args.folder)

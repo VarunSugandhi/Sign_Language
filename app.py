@@ -14,7 +14,9 @@ from PIL import Image, ImageTk
 from camera_preview import HandPreview
 from features import extract_clip, mirrored_rgb
 from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, RECORDING_TIPS, phrase, sign_name
-from recognition import Recognizer, read_config
+from recognition import Recognizer, needs_confirmation, read_config
+from sign_guide import SIGNS as GUIDE_SIGNS, SignGuide
+from webcam_test import TRIALS, WebcamTest
 from speech import speak
 from training.dataset import iter_samples, save_sample
 from training.dialog import TrainingDialog
@@ -29,6 +31,8 @@ class SignApp:
         self.camera_index = camera_index
         self.camera = None
         self.collect = collect
+        self.test = None
+        self.review_label = None
         self.state = "idle"
         self.frames = []
         self.entries = []
@@ -115,9 +119,20 @@ class SignApp:
             widget.destroy()
         for mode, button in enumerate(self.nav_buttons):
             button.state(["selected"] if mode == self.collect else ["!selected"])
-        self.capture_button.configure(text="Record example" if self.collect else "Capture sign")
+        self.capture_button.configure(text="Record attempt" if self.test else "Record example" if self.collect else "Capture sign")
         self.capture_fields = []
-        if self.collect:
+        if self.test:
+            self.heading("Team webcam test")
+            tk.Label(self.panel, text="Assign A, B, C and D to four different people. Each person signs "
+                     "both thumb gestures and digits 0–9 twice. Progress saves after every capture.",
+                     bg="white", wraplength=255, justify="left").pack(anchor="w")
+            self.test_prompt = tk.Label(self.panel, bg="white", wraplength=250, justify="left")
+            self.test_prompt.pack(anchor="w", pady=10)
+            self.show_trial()
+            self.test_back = ttk.Button(self.panel, text="Back to message", command=self.leave_test)
+            self.test_back.pack(anchor="w")
+            self.capture_fields.append(self.test_back)
+        elif self.collect:
             self.heading("Teach a sign")
             for title, var in (("Participant ID (e.g. A)", self.signer), ("Recording session", self.session)):
                 tk.Label(self.panel, text=title, bg="white").pack(anchor="w")
@@ -153,8 +168,14 @@ class SignApp:
                 self.status.set(str(error))
         else:
             self.heading("Signs you can try")
-            self.model_info = tk.Label(self.panel, bg="white", fg=INK, wraplength=275, justify="left")
-            self.model_info.pack(anchor="w", pady=(0, 10))
+            self.model_info = tk.Text(self.panel, bg="white", fg=INK, height=4, width=24, wrap="word",
+                                      relief="flat", font=("Segoe UI", 10))
+            self.model_info.pack(fill="x", pady=(0, 6))
+            tools = ttk.Frame(self.panel)
+            tools.pack(fill="x", pady=(0, 6))
+            ttk.Button(tools, text="Sign guide", command=lambda: SignGuide(self.root)).pack(side="left")
+            self.test_button = ttk.Button(tools, text="Team webcam test", command=self.start_test)
+            self.test_button.pack(side="left", padx=4)
             self.heading("Your message")
             self.message = ScrolledText(self.panel, height=3, width=22, wrap="word",
                                         bg="#edf5f2", fg=INK, font=("Segoe UI", 16),
@@ -168,6 +189,9 @@ class SignApp:
             self.undo_button.pack(side="left")
             self.clear_button.pack(side="left", padx=4)
             self.speak_button.pack(side="right")
+            self.review_bar = ttk.Frame(self.panel)
+            ttk.Button(self.review_bar, text="Add", command=lambda: self.review(True)).pack(side="left")
+            ttk.Button(self.review_bar, text="Try again", command=lambda: self.review(False)).pack(side="left")
             self.refresh_message()
             self.show_model()
         self.update_controls()
@@ -198,26 +222,88 @@ class SignApp:
         else:
             self.capture_button.grid_remove()
         ready = bool(self.signer.get().strip() and self.session.get().strip()) if self.collect else self.model_ready
+        if self.test:
+            ready = self.trial is not None
+        elif not self.collect:
+            self.test_button.state(["!disabled"] if idle and ready else ["disabled"])
         self.capture_button.state(["!disabled"] if idle and camera_on and ready else ["disabled"])
         for button in (*self.nav_buttons, self.camera_button):
             button.state(["!disabled"] if idle else ["disabled"])
 
     def show_model(self):
+        self.model_info.configure(state="normal")
+        self.model_info.delete("1.0", "end")
         try:
             labels = read_config(CLASSIFIER)["labels"]
-            names = ", ".join(sign_name(label) for label in labels)
-            self.model_info.configure(text=names)
+            for i, label in enumerate(labels):
+                if i:
+                    self.model_info.insert("end", ", ", ())
+                self.model_info.insert("end", sign_name(label), (label,))
+                if label in GUIDE_SIGNS:
+                    self.model_info.tag_configure(label, foreground=TEAL, underline=True)
+                    self.model_info.tag_bind(label, "<Button-1>", lambda _, s=label: SignGuide(self.root, s))
             self.status.set("Press Capture sign. Perform one listed sign when you see Sign now." if self.camera is not None
                             else "Press Start camera to begin. You can capture one sign at a time.")
             self.model_ready = True
         except (OSError, ValueError) as error:
-            self.model_info.configure(text=str(error))
+            self.model_info.insert("end", str(error))
             self.status.set("Restore the trained classifier from your project copy and reopen the app.")
             self.model_ready = False
+        self.model_info.configure(state="disabled")
         self.update_controls()
 
+    def start_test(self):
+        if self.state != "idle":
+            return
+        try:
+            self.test = WebcamTest()
+            self.recognizer = None
+            self.render_panel()
+        except Exception as error:
+            self.test = None
+            self.render_panel()
+            self.status.set(f"Could not open the webcam test: {error}")
+
+    def show_trial(self):
+        results = self.test.results()
+        self.trial = next((trial for trial in TRIALS if trial not in results), None)
+        text = f"{len(results)}/96 attempts saved · {sum(k[1] == v for k, v in results.items())} correct"
+        if self.trial:
+            person, sign, attempt = self.trial
+            text += f"\n\nParticipant {person} · Round {attempt}\nPerform {sign_name(sign)}"
+        else:
+            for name, labels in (("Thumbs Up", {"THUMBS_UP"}), ("Thumbs Down", {"THUMBS_DOWN"}),
+                                 ("Digits", set("0123456789"))):
+                matches = [k[1] == v for k, v in results.items() if k[1] in labels]
+                text += f"\n{name}   {sum(matches)}/{len(matches)}"
+        self.test_prompt.configure(text=text)
+        self.status.set("Test complete." if not self.trial else
+                        "Press Record attempt when the indicated teammate is ready." if self.camera else
+                        "Start the camera when your teammate is ready.")
+
+    def leave_test(self):
+        if self.state == "idle":
+            self.test = None
+            self.render_panel()
+
+    def review(self, accept):
+        if self.state != "review":
+            return
+        if accept:
+            self.entries.append(self.review_label)
+            self.refresh_message()
+        self.review_label = None
+        self.review_bar.pack_forget()
+        self.unlock()
+        if accept:
+            self.status.set("Sign added.")
+        else:
+            self.capture()
+
     def open_training(self):
-        TrainingDialog(self.root, self.counts, self.executor, self.training_complete)
+        dialog = TrainingDialog(self.root, self.counts, self.executor, self.training_complete)
+        if self.label.get() == "HELP_ME":
+            dialog.plan.set(sign_name("HELP_ME"))
 
     def training_complete(self, labels):
         self.recognizer = None
@@ -253,7 +339,8 @@ class SignApp:
             self.status.set("Speaking…")
 
     def set_mode(self, collect):
-        if self.state == "idle" and self.collect != collect:
+        if self.state == "idle" and (self.test or self.collect != collect):
+            self.test = None
             self.collect = collect
             self.render_panel()
 
@@ -292,7 +379,9 @@ class SignApp:
         self.tracking.set("Starting hand tracking…")
         self.update_controls()
         self.root.focus_set()
-        if self.collect:
+        if self.test:
+            self.show_trial()
+        elif self.collect:
             self.collection_changed()
         else:
             self.show_model()
@@ -304,7 +393,7 @@ class SignApp:
         return "break"
 
     def capture(self):
-        if self.state != "idle":
+        if self.state != "idle" or (self.test and self.trial is None):
             return
         if not self.collect and not self.model_ready:
             self.show_model()
@@ -324,14 +413,20 @@ class SignApp:
         self.update_controls()
         self.root.focus_set()
 
-    def process(self, frames, target, collection):
+    def process(self, frames, target, collection, *, with_score=False):
         seq = extract_clip(frames)
         if collection:
             save_sample(seq, *target)
             return None
         if self.recognizer is None:
-            self.recognizer = Recognizer(CLASSIFIER)
-        return self.recognizer.predict(seq)[0]
+            recognizer = Recognizer(CLASSIFIER)
+            if with_score and self.test:
+                self.test.check_model()
+            self.recognizer = recognizer
+        guess, score = self.recognizer.predict(seq)
+        if with_score and self.test:
+            self.test.save(self.trial, guess, score, seq)
+        return (guess, score) if with_score else guess
 
     def unlock(self):
         self.state = "idle"
@@ -342,14 +437,25 @@ class SignApp:
     def check_worker(self):
         if self.pending is not None and self.pending.done():
             try:
-                guess = self.pending.result()
-                if self.collect:
+                result = self.pending.result()
+                if self.test:
+                    guess, _ = result
+                    self.show_trial()
+                    self.status.set(("Last attempt: " + (sign_name(guess) if guess else "unclear") + ". ")
+                                    + self.status.get())
+                elif self.collect:
                     label, signer, _ = self.target
                     self.counts[(signer.casefold(), label)] += 1
                     self.counter_text.set(f"{self.counts[signer.casefold(), label]} saved for {signer} · {sign_name(label)}")
                     self.status.set(f"Saved {sign_name(label)} for {signer}. Record again or choose another sign.")
                 else:
-                    if guess is not None:
+                    guess, score = result
+                    if needs_confirmation(guess, score):
+                        self.review_label = guess
+                        self.state = "review"
+                        self.status.set(f"Did you mean {sign_name(guess)}?")
+                        self.review_bar.pack(anchor="w", pady=(6, 0))
+                    elif guess is not None:
                         self.entries.append(guess)
                         self.refresh_message()
                         self.status.set("Sign added. Capture another sign or press Speak to hear your message.")
@@ -358,7 +464,8 @@ class SignApp:
             except Exception as error:
                 self.status.set(f"Capture failed: {error}")
             self.pending = None
-            self.unlock()
+            if self.state != "review":
+                self.unlock()
         if self.speaking is not None and self.speaking.done():
             try:
                 self.speaking.result()
@@ -367,7 +474,7 @@ class SignApp:
             except Exception as error:
                 self.status.set(f"Speech unavailable: {error}")
             self.speaking = None
-            if not self.collect:
+            if not self.collect and not self.test:
                 self.refresh_message()
 
     def update_preview(self, frame, now):
@@ -421,7 +528,7 @@ class SignApp:
                         self.state = "processing"
                         self.status.set("Reading hand movements…")
                         self.pending = self.executor.submit(self.process, self.frames, self.target,
-                                                            self.collect)
+                                                            self.collect, with_score=True)
                         self.frames = []
                 self.update_preview(frame, now)
         self.timer = self.root.after(20, self.tick)

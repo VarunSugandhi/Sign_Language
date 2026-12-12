@@ -31,10 +31,12 @@ PHRASES = {
     "STOP": "Stop.", "FINISHED": "Finished.",
 }
 NUMBERS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+GESTURE_NAMES = {"THUMBS_UP": "Thumbs Up / Like", "THUMBS_DOWN": "Thumbs Down / Dislike"}
 LABELS = tuple(PHRASES) + tuple(str(i) for i in range(10))
 OTHER = "OTHER"  # Unrelated movements for validation and evaluation.
 DEMO_LABELS = ("HI", "THUMBS_UP", "THUMBS_DOWN")
 RECORDING_TIPS = {
+    "HELP_ME": "Rest your thumb-up fist on your other open palm. Move both hands together toward yourself.",
     "HI": "Face the camera and wave your open hand side to side.",
     "HELLO": "Move a flat hand outward from your forehead in a short salute.",
     "THUMBS_UP": "Make a fist with your thumb pointing up. Hold it during capture.",
@@ -46,10 +48,14 @@ RECORDING_TIPS = {
 
 
 def phrase(label, spoken=False):
+    if label in GESTURE_NAMES and not spoken:
+        return GESTURE_NAMES[label] + "."
     if label in PHRASES:
         return PHRASES[label]
     return NUMBERS[int(label)] if spoken else label
 
 
 def sign_name(label):
-    return "Other movement" if label == OTHER else label.replace("_", " ").capitalize()
+    if label == OTHER:
+        return "Other movement"
+    return GESTURE_NAMES.get(label, label.replace("_", " ").capitalize())

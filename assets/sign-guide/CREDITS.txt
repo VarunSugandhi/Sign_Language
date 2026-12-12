@@ -1,0 +1,9 @@
+These silent, resized animations are excerpts from PopSign ASL v1.0, by Thad Starner et al., Georgia Institute of Technology and Deaf Professional Arts Network.
+Source: https://signdata.cc.gatech.edu/view/datasets/popsign_v1_0/
+License: Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/).
+
+HELLO  4a.6001-hello-2022_12_17_10_23_51.443-0.mp4
+THANK_YOU  4a.6001-thankyou-2022_12_16_00_12_19.182-0.mp4
+YES  4a.6001-yes-2023_01_04_22_50_18.530-0.mp4
+NO  4a.6001-no-2022_12_16_00_32_03.783-0.mp4
+FINISHED  4a.6001-finish-2022_12_16_00_14_19.087-0.mp4

@@ -9,6 +9,11 @@ from project import CLASSIFIER, LABELS, TRACKER_ASSET, tracker_bytes
 METADATA = "assets/asl_config.json"
 
 
+def needs_confirmation(label, score):
+    # A validation sweep on unrelated gestures and known signs selected this cutoff.
+    return label is not None and score < 0.98
+
+
 def save_bundle(model, config, temp, parent):
     from tensorflow import keras
 
