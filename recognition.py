@@ -9,6 +9,14 @@ from project import CLASSIFIER, LABELS, TRACKER_ASSET, tracker_bytes
 METADATA = "assets/asl_config.json"
 
 
+def rejection_reason(score):
+    # predict returns zero when tracking is insufficient; a classifier result
+    # carries the largest softmax probability, which is always positive.
+    if score == 0.0:
+        return "Your hand was not in view long enough to track."
+    return "Your hand was tracked, but the model was unsure of the sign."
+
+
 def needs_confirmation(label, score):
     # A validation sweep on unrelated gestures and known signs selected this cutoff.
     return label is not None and score < 0.98

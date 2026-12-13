@@ -14,7 +14,7 @@ from PIL import Image, ImageTk
 from camera_preview import HandPreview
 from features import extract_clip, mirrored_rgb
 from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, RECORDING_TIPS, phrase, sign_name
-from recognition import Recognizer, needs_confirmation, read_config
+from recognition import Recognizer, needs_confirmation, read_config, rejection_reason
 from sign_guide import SIGNS as GUIDE_SIGNS, SignGuide
 from webcam_test import TRIALS, WebcamTest
 from speech import speak
@@ -33,6 +33,7 @@ class SignApp:
         self.collect = collect
         self.test = None
         self.review_label = None
+        self.confirm_every_sign = tk.BooleanVar(root, value=False)
         self.state = "idle"
         self.frames = []
         self.entries = []
@@ -177,6 +178,10 @@ class SignApp:
             self.test_button = ttk.Button(tools, text="Team webcam test", command=self.start_test)
             self.test_button.pack(side="left", padx=4)
             self.heading("Your message")
+            review_choice = ttk.Checkbutton(self.panel, text="Confirm every sign before adding it",
+                                            variable=self.confirm_every_sign)
+            review_choice.pack(anchor="w", pady=(0, 5))
+            self.capture_fields.append(review_choice)
             self.message = ScrolledText(self.panel, height=3, width=22, wrap="word",
                                         bg="#edf5f2", fg=INK, font=("Segoe UI", 16),
                                         padx=10, pady=10, relief="flat", state="disabled")
@@ -439,10 +444,10 @@ class SignApp:
             try:
                 result = self.pending.result()
                 if self.test:
-                    guess, _ = result
+                    guess, score = result
                     self.show_trial()
-                    self.status.set(("Last attempt: " + (sign_name(guess) if guess else "unclear") + ". ")
-                                    + self.status.get())
+                    outcome = sign_name(guess) + "." if guess else rejection_reason(score)
+                    self.status.set("Last attempt: " + outcome + " " + self.status.get())
                 elif self.collect:
                     label, signer, _ = self.target
                     self.counts[(signer.casefold(), label)] += 1
@@ -450,7 +455,7 @@ class SignApp:
                     self.status.set(f"Saved {sign_name(label)} for {signer}. Record again or choose another sign.")
                 else:
                     guess, score = result
-                    if needs_confirmation(guess, score):
+                    if guess is not None and (needs_confirmation(guess, score) or self.confirm_every_sign.get()):
                         self.review_label = guess
                         self.state = "review"
                         self.status.set(f"Did you mean {sign_name(guess)}?")
@@ -460,7 +465,9 @@ class SignApp:
                         self.refresh_message()
                         self.status.set("Sign added. Capture another sign or press Speak to hear your message.")
                     else:
-                        self.status.set("Sign unclear. Keep your hand in view and capture one of the listed signs again.")
+                        tip = ("Keep your whole hand inside the camera frame and capture again."
+                               if score == 0.0 else "Capture again and perform one listed sign when you see ‘Sign now’.")
+                        self.status.set(rejection_reason(score) + " " + tip)
             except Exception as error:
                 self.status.set(f"Capture failed: {error}")
             self.pending = None
