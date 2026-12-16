@@ -55,10 +55,22 @@ class ContinuousCapture:
         clip = np.stack([self.frames[i][1] for i in indices])
         return np.pad(clip, ((padding, padding), (0, 0))) if padding else clip
 
+    def timing_checks(self):
+        """Snapshot two different lead-in lengths before dispatch to a worker."""
+        if not self.final:
+            return ()
+        return tuple(self.sample(self.last_seen, padding=n) for n in (3, 6))
+
+    def release_only(self, guess):
+        """A release prediction without a matching recent window needs review."""
+        return self.final and (not self.candidate or self.candidate[0] != guess)
+
     def confirm(self, guess, score):
         """Confirm a completed sign on release or require two matching live windows."""
         if self.final and guess is not None:
             self.locked = True
+            if not self.release_only(guess):
+                score = min(score, self.candidate[1])
             return guess, score
         previous = self.candidate
         self.candidate = (guess, score)

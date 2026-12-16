@@ -4,7 +4,7 @@ import math
 import time
 import tkinter as tk
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from threading import Event
 from tkinter import messagebox, ttk
 
@@ -17,7 +17,7 @@ from continuous import ContinuousCapture
 from features import HAND_WIDTH, extract_clip, mirrored_rgb
 from interface import INK, MINT, SOFT, TEAL, WHITE, active
 from preferences import Preferences, read_options, save_options
-from project import CLASSIFIER, DEMO_LABELS, GESTURE_NAMES, RECORDING_TIPS, phrase, sign_name
+from project import CLASSIFIER, DEMO_LABELS, GESTURE_NAMES, RECORDING_TIPS, append_token, phrase, sign_name
 from recognition import Recognizer, needs_confirmation, read_config, rejection_reason
 from sign_guide import SignGuide
 from speech import speak
@@ -42,6 +42,9 @@ class SignApp(Workspace):
         self.stream = ContinuousCapture()
         self.frames = []
         self.entries = []
+        self.last_spoken = ""
+        self.read_job = None
+        self.read_failures = 0
         self.recognizer = self.live_job = self.opening = None
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.audio = ThreadPoolExecutor(max_workers=1)
@@ -74,7 +77,7 @@ class SignApp(Workspace):
         self.navigate("Teach signs" if collect else "Sign & speak")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<space>", self.shortcut)
-        root.bind("<Escape>", lambda _: self.stop_stream() if self.streaming else None)
+        root.bind("<Escape>", lambda _: self.stop_stream() if self.streaming else root.attributes("-fullscreen", False))
         self.tick()
 
     def load_model(self):
@@ -88,6 +91,9 @@ class SignApp(Workspace):
 
     def prepare_tracker(self):
         self.hand_preview = HandPreview()
+        # MediaPipe also imports TensorFlow. Concurrent first imports can deadlock.
+        if self.loading is not None:
+            self.preview_worker.submit(wait, [self.loading])
         self.preview_worker.submit(self.hand_preview.warm_up)
 
     def guide(self, sign=None):
@@ -140,6 +146,8 @@ class SignApp(Workspace):
         self.collect = page == "Teach signs"
         self.heading.configure(text=page)
         self.panels[page].tkraise()
+        self.heading.configure(text_color=TEAL)
+        self.root.after(160, lambda: self.heading.configure(text_color=INK))
         for name, item in self.nav_buttons.items():
             item.configure(fg_color=MINT if name == page else WHITE, text_color=TEAL if name == page else INK)
         if self.collect or self.test:
@@ -186,9 +194,14 @@ class SignApp(Workspace):
         correct = sum(k[1] == v for k, v in results.items())
         self.test_summary.configure(text=f"{len(results)} of {len(TRIALS)} attempts   ·   {correct} correct")
         self.test_progress.set(len(results) / len(TRIALS))
+        pairs = Counter((key[1], predicted) for key, predicted in results.items()
+                        if predicted and key[1] != predicted)
+        self.confusions.configure(text="\n".join(
+            f"{sign_name(a)} → {sign_name(b)}  ×{n}" for (a, b), n in pairs.most_common(2))
+            or "No sign mix-ups recorded.")
         for label, item in self.stats.items():
             matches = [k[1] == v for k, v in results.items() if k[1] == label]
-            item.configure(text=f"{sum(matches)} / {len(matches)}" if matches else "—")
+            item.configure(text=f"{sum(matches)} / {len(matches)-sum(matches)}" if matches else "—")
         if self.trial:
             person, sign, attempt = self.trial
             self.test_prompt.configure(text=f"Participant {person}   ·   Round {attempt}\n{sign_name(sign)}")
@@ -230,7 +243,7 @@ class SignApp(Workspace):
         sign = self.entries.pop()
         box = self.message._textbox
         box.edit_separator()
-        box.insert("end", (" " if self.text() else "") + phrase(sign))
+        box.insert("end", append_token(box.get("1.0", "end-1c"), sign))
         box.edit_separator()
         box.see("end")
         self.message_controls()
@@ -247,6 +260,7 @@ class SignApp(Workspace):
 
     def message_controls(self):
         has_text = bool(self.text())
+        active(self.replay_button, bool(self.last_spoken) and self.speaking is None)
         active(self.clear_button, has_text)
         active(self.speak_button, has_text or self.speaking is not None)
         self.speak_button.configure(text="Stop speech" if self.speaking else "Speak")
@@ -279,6 +293,7 @@ class SignApp(Workspace):
             self.play(text)
 
     def play(self, text):
+        self.last_spoken = text
         if not self.speaking:
             self.stop_audio = Event()
         self.speaking = self.audio.submit(speak, text, self.options["voice"], self.options["rate"],
@@ -310,7 +325,12 @@ class SignApp(Workspace):
     def release_camera(self):
         self.stop_stream()
         if self.camera is not None:
-            self.camera.release()
+            if self.read_job and not self.read_job.done():
+                self.camera_worker.submit(self.camera.release)
+            else:
+                self.camera.release()
+            self.read_job = None
+            self.read_failures = 0
             self.camera = None
         if self.hand_preview is not None:
             self.preview_worker.submit(self.hand_preview.close)
@@ -434,14 +454,15 @@ class SignApp(Workspace):
         elif not was_tracking and self.stream.last_seen is not None:
             self.status.set("Reading your sign…")
         if sample is not None:
-            self.live_job = self.executor.submit(self.recognizer.predict, sample)
+            self.live_job = self.executor.submit(self.recognizer.predict_live, sample,
+                                                 self.stream.timing_checks(), self.stream.candidate)
 
     def check_live(self):
         if self.live_job is None or not self.live_job.done():
             return
         job, self.live_job = self.live_job, None
         try:
-            guess, score = job.result()
+            guess, score, review = job.result()
         except Exception as error:
             self.stop_stream()
             self.status.set(f"Capture interrupted. {error}")
@@ -450,7 +471,8 @@ class SignApp(Workspace):
         if result:
             guess, score = result
             self.show_result(guess, score)
-            if needs_confirmation(guess, score) or self.confirm_every_sign.get():
+            if (review or needs_confirmation(guess, score)
+                    or self.confirm_every_sign.get()):
                 self.state = "live_review"
                 self.review_label = guess
                 self.review_bar.pack(anchor="w", pady=(6, 0))
@@ -555,7 +577,12 @@ class SignApp(Workspace):
             try:
                 rgb, count, features = self.preview_job.result()
                 self.feed_live(self.preview_time, features)
-                self.tracking.set(("Looking for hands", "1 hand in view", "2 hands in view")[count])
+                tracked = int(features[0]) + int(features[HAND_WIDTH])
+                hint = ("Looking for hands", "1 hand in view", "2 hands in view")[tracked]
+                if count > tracked or max(features[3], features[HAND_WIDTH + 3]) > .48:
+                    hint = "Move back a little"
+                if hint != self.tracking.get():
+                    self.tracking.set(hint)
             except Exception:
                 # Keep the raw camera available if the optional overlay fails.
                 self.preview_worker.submit(self.hand_preview.close)
@@ -585,12 +612,23 @@ class SignApp(Workspace):
         self.check_worker()
         self.check_live()
         if self.camera is not None:
+            if self.read_job is None:
+                self.read_job = self.camera_worker.submit(self.camera.read)
+            if not self.read_job.done():
+                self.timer = self.root.after(10, self.tick)
+                return
             try:
-                ok, frame = self.camera.read()
-            except cv2.error:
+                ok, frame = self.read_job.result()
+            except (cv2.error, OSError):
                 ok, frame = False, None
+            self.read_job = None
             now = time.monotonic()
             if not ok or frame is None or frame.size == 0:
+                self.read_failures += 1
+                if self.read_failures < 4:
+                    self.tracking.set("Retrying camera…")
+                    self.timer = self.root.after(80, self.tick)
+                    return
                 self.release_camera()
                 if self.state == "capture":
                     self.unlock()
@@ -612,8 +650,10 @@ class SignApp(Workspace):
                         self.pending = self.executor.submit(self.process, self.frames, self.target,
                                                             self.collect, with_score=True)
                         self.frames = []
+                self.read_failures = 0
+                self.read_job = self.camera_worker.submit(self.camera.read)
                 self.update_preview(frame, now)
-        self.timer = self.root.after(20, self.tick)
+        self.timer = self.root.after(20 if self.camera is not None else 80, self.tick)
 
     def close(self):
         self.persist()
@@ -621,8 +661,8 @@ class SignApp(Workspace):
         self.root.after_cancel(self.timer)
         if self.opening:
             self.opening.add_done_callback(self.release_opening)
-        self.camera_worker.shutdown(wait=False)
         self.release_camera()
+        self.camera_worker.shutdown(wait=False)
         self.preview_worker.shutdown(wait=False)
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.audio.shutdown(wait=False, cancel_futures=True)

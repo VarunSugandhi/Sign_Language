@@ -2,8 +2,12 @@
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $compiler)) { throw 'Windows .NET Framework compiler unavailable. Use run.cmd instead.' }
-$source = Join-Path $PSScriptRoot 'launcher.cs'
 $output = Join-Path $PSScriptRoot 'Sign Language.exe'
-& $compiler /nologo /target:winexe /optimize+ /reference:System.Windows.Forms.dll "/out:$output" $source
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    & $compiler /nologo /target:winexe /optimize+ /win32icon:speech.ico /reference:System.Windows.Forms.dll '/out:Sign Language.exe' launcher.cs
+} finally {
+    Pop-Location
+}
 if ($LASTEXITCODE) { throw "Could not build $output." }
 Write-Host "Built $output"

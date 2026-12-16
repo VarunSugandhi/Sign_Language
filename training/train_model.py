@@ -59,7 +59,7 @@ def expand_vocabulary(model, old_labels, labels):
 
 
 def fit_recordings(training, validation, targets, *, epochs, path, source, split_info=None,
-                   replay_folder=None):
+                   replay_folder=None, progress=None):
     from tensorflow import keras
     from training.train_public_model import augment
     from training.update_model import load_examples
@@ -101,13 +101,19 @@ def fit_recordings(training, validation, targets, *, epochs, path, source, split
     represented = set(y)
     missing = [i for i in range(len(current.labels)) if i not in represented]
     head_epochs = epochs if missing else (min(epochs, 12) if len(labels) > len(current.labels) else 0)
+    def reporting(offset):
+        if progress is None:
+            return []
+        return [keras.callbacks.LambdaCallback(
+            on_epoch_end=lambda i, logs: progress(offset + i + 1, epochs))]
+
     if head_epochs:
         for layer in model.layers[:-1]:
             layer.trainable = False
         head = model.layers[-1]
         original_kernel, original_bias = head.get_weights()
         model.compile(optimizer=keras.optimizers.Adam(.0002 if missing else .002), loss="sparse_categorical_crossentropy")
-        model.fit(x, y, epochs=head_epochs, batch_size=48, verbose=0)
+        model.fit(x, y, epochs=head_epochs, batch_size=48, verbose=0, callbacks=reporting(0))
         if missing:
             kernel, bias = head.get_weights()
             kernel[:, missing], bias[missing] = original_kernel[:, missing], original_bias[missing]
@@ -117,7 +123,7 @@ def fit_recordings(training, validation, targets, *, epochs, path, source, split
     if epochs > head_epochs:
         model.compile(optimizer=keras.optimizers.Adam(.00015), loss="sparse_categorical_crossentropy")
         model.fit(x, y, epochs=epochs-head_epochs, batch_size=48, verbose=0, validation_data=validation_data,
-                  callbacks=[keras.callbacks.EarlyStopping(patience=7, restore_best_weights=True)])
+                  callbacks=reporting(head_epochs) + [keras.callbacks.EarlyStopping(patience=7, restore_best_weights=True)])
     threshold = current.threshold
     if set(labels + [OTHER]).issubset(s.label for s in validation):
         threshold = calibrate(labels, validation, model(vx, training=False).numpy(), labels[len(current.labels):])
@@ -144,7 +150,7 @@ def fit_recordings(training, validation, targets, *, epochs, path, source, split
 
 
 def train(samples, labels, validation_id, test_id, epochs=DEFAULT_EPOCHS, path=CLASSIFIER,
-          replay_folder=ROOT / "results" / "public-training"):
+          replay_folder=ROOT / "results" / "public-training", progress=None):
     from training.train_public_model import read_splits
 
     if validation_id == test_id or not validation_id or not test_id:
@@ -168,7 +174,7 @@ def train(samples, labels, validation_id, test_id, epochs=DEFAULT_EPOCHS, path=C
         training.extend(previous["train"])
         validation.extend(previous["val"])
     return fit_recordings(training, validation, labels, epochs=epochs, path=path,
-                          source="Team recordings", split_info=info, replay_folder=replay_folder)
+                          source="Team recordings", split_info=info, replay_folder=replay_folder, progress=progress)
 
 
 def main():

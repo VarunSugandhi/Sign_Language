@@ -1,30 +1,30 @@
 """Offline Windows speech. COM and its voice objects stay on the worker thread."""
-from contextlib import contextmanager
 
 
-@contextmanager
-def _speaker():
+def _with_speaker(action):
     import pythoncom
     from win32com.client import Dispatch
 
     pythoncom.CoInitialize()
     try:
         engine = Dispatch("SAPI.SpVoice")
-        yield engine
-        del engine
+        try:
+            return action(engine)
+        finally:
+            del engine
     finally:
         pythoncom.CoUninitialize()
 
 
 def voices():
-    with _speaker() as engine:
-        return [item.GetDescription() for item in engine.GetVoices()]
+    return _with_speaker(lambda engine: [item.GetDescription() for item in engine.GetVoices()])
 
 
 def speak(text, voice="", rate=0, volume=100, stop=None):
     if stop is not None and stop.is_set():
         return
-    with _speaker() as engine:
+
+    def play(engine):
         if voice:
             for item in engine.GetVoices():
                 if item.GetDescription() == voice:
@@ -37,3 +37,5 @@ def speak(text, voice="", rate=0, volume=100, stop=None):
             if stop is not None and stop.is_set():
                 engine.Speak("", 3)
                 break
+
+    _with_speaker(play)

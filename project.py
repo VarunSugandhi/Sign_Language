@@ -81,6 +81,15 @@ def phrase(label, spoken=False):
     return NUMBERS[int(label)] if spoken else label
 
 
+def append_token(text, sign):
+    """Return only the insertion, keeping each captured sign individually undoable."""
+    if not text or text[-1].isspace():
+        return phrase(sign)
+    if text[-1].isdigit():
+        return phrase(sign) if sign.isdigit() else ". " + phrase(sign)
+    return " " + phrase(sign)
+
+
 def sign_name(label):
     if label == OTHER:
         return "Other movement"

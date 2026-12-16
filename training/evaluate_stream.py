@@ -8,20 +8,25 @@ import numpy as np
 from continuous import ContinuousCapture
 from features import STEPS
 from project import OTHER, SAMPLES
-from recognition import Recognizer
+from recognition import Recognizer, needs_confirmation
 from training.dataset import iter_samples
 
 
-def replay(recognizer, features):
+def replay_result(recognizer, features):
     """Use a two-second clip and simulate a half-second rest afterward."""
     stream = ContinuousCapture()
     for step, frame in enumerate(np.pad(features, ((0, 6), (0, 0)))):
         clip = stream.feed(2 * step / (STEPS - 1), frame)
         if clip is not None:
-            result = stream.confirm(*recognizer.predict(clip))
+            label, score, review = recognizer.predict_live(clip, stream.timing_checks(), stream.candidate)
+            result = stream.confirm(label, score)
             if result is not None:
-                return result[0]
-    return None
+                return result[0], review or needs_confirmation(*result)
+    return None, False
+
+
+def replay(recognizer, features):
+    return replay_result(recognizer, features)[0]
 
 
 def evaluate(recognizer, samples):
@@ -29,9 +34,11 @@ def evaluate(recognizer, samples):
     for sample in samples:
         expected = None if sample.label == OTHER else sample.label
         single, _ = recognizer.predict(sample.features)
-        live = replay(recognizer, sample.features)
+        live, review = replay_result(recognizer, sample.features)
         counts = rows.setdefault(sample.label, Counter())
-        counts.update(total=1, single=int(single == expected), continuous=int(live == expected))
+        counts.update(total=1, single=int(single == expected), continuous=int(live == expected),
+                      automatic=int(live is not None and not review),
+                      wrong_auto=int(live is not None and not review and live != expected))
     return rows
 
 
@@ -57,6 +64,8 @@ def main():
     print(f"Known signs             {total['single']:7} {total['continuous']:13} {total['total']:8}")
     if OTHER in rows:
         print("OTHER counts correct rejections.")
+        print(f"Unrelated clips automatically added: {rows[OTHER]['automatic']} / {rows[OTHER]['total']}")
+    print(f"Known clips automatically added: {total['automatic']} including {total['wrong_auto']} errors")
 
 
 if __name__ == "__main__":

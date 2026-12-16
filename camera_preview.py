@@ -1,5 +1,6 @@
 """Draw a skeleton on the exact camera image that produced its landmarks."""
 import cv2
+import numpy as np
 
 from features import frame_features, make_hand_tracker, mirrored_rgb
 
@@ -36,6 +37,7 @@ class HandPreview:
     def __init__(self):
         self.tracker = None
         self.previous = None
+        self.drawn = []
 
     def warm_up(self):
         if self.tracker is None:
@@ -52,9 +54,24 @@ class HandPreview:
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         result = self.tracker.detect_for_video(image, timestamp_ms)
         self.previous = frame_features(result, self.previous)
+        hands = result.hand_landmarks
         if overlay:
-            draw_hands(rgb, result.hand_landmarks)
-        return rgb, len(result.hand_landmarks), self.previous
+            # Smooth only small display movements. Keep classifier inputs untouched.
+            previous, self.drawn = self.drawn, []
+            for hand in hands:
+                points = np.array([(p.x, p.y) for p in hand])
+                if previous:
+                    index = min(range(len(previous)), key=lambda i: np.linalg.norm(previous[i][0]-points[0]))
+                    old = previous.pop(index)
+                    if np.max(np.abs(points-old)) < .04:
+                        points = .7 * points + .3 * old
+                        for p, (x, y) in zip(hand, points):
+                            p.x, p.y = float(x), float(y)
+                self.drawn.append(points)
+            draw_hands(rgb, hands)
+        else:
+            self.drawn = []
+        return rgb, len(hands), self.previous
 
     def close(self):
         if self.tracker is not None:

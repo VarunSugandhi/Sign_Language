@@ -5,7 +5,7 @@ import customtkinter as ui
 from PIL import Image, ImageDraw, ImageFont
 
 from interface import INK, LINE, MINT, MUTED, PAPER, SOFT, TEAL, WHITE, button, card, font, label, tabs
-from project import LABELS, OTHER, sign_name
+from project import ROOT, LABELS, OTHER, sign_name
 from sign_guide import CATEGORIES
 from webcam_test import SIGNS
 
@@ -28,9 +28,16 @@ class Workspace:
         root.configure(fg_color=PAPER)
         scale = root._get_window_scaling()
         sw, sh = int(root.winfo_screenwidth()/scale), int(root.winfo_screenheight()/scale)
+        root.after(300, lambda: root.iconbitmap(str(ROOT / "speech.ico")))
+        fit = min(1, (sw-24)/1020, (sh-82)/650)
+        if fit < 1:
+            ui.set_widget_scaling(fit)
+            ui.set_window_scaling(fit)
+            sw, sh = int(sw/fit), int(sh/fit)
+        root.bind("<F11>", lambda _: root.attributes("-fullscreen", not root.attributes("-fullscreen")))
         w, h = min(1170, sw - 32), max(615, min(740, sh - 86))
         root.geometry(f"{w}x{h}+{max(0, (sw-w)//2)}+{max(0, (sh-h-36)//2)}")
-        root.minsize(975, 615)
+        root.minsize(995, 615)
         sidebar = ui.CTkFrame(root, fg_color=WHITE, width=202, corner_radius=0)
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
@@ -144,8 +151,12 @@ class Workspace:
         self.auto = ui.CTkSwitch(tools, text="Auto speak", variable=self.auto_speak, progress_color=TEAL,
                                   width=106, font=font(13))
         self.auto.pack(side="right")
-        self.speak_button = button(panel, "Speak", self.say, True, image=icon(0xE767, 21, WHITE))
-        self.speak_button.pack(fill="x", pady=(10, 14))
+        playback = row(panel)
+        playback.pack(fill="x", pady=(8, 8))
+        self.replay_button = button(playback, "Replay", lambda: self.play(self.last_spoken), width=75)
+        self.replay_button.pack(side="right", padx=(6, 0))
+        self.speak_button = button(playback, "Speak", self.say, True, image=icon(0xE767, 21, WHITE))
+        self.speak_button.pack(side="left", fill="x", expand=True)
         ui.CTkFrame(panel, height=1, fg_color=LINE).pack(fill="x")
         label(panel, "LAST SIGN", 12, True, MUTED).pack(anchor="w", pady=(6, 0))
         self.result = label(panel, "Waiting for a sign", 17, True, TEAL)
@@ -195,7 +206,9 @@ class Workspace:
         self.test_prompt.pack(anchor="w", pady=(16, 8))
         self.test_tip = label(panel, wraplength=252, height=65)
         self.test_tip.pack(anchor="w")
-        label(panel, "Correct by sign", 14, True).pack(anchor="w", pady=(12, 4))
+        self.confusions = label(panel, size=13, color=MUTED, wraplength=252)
+        self.confusions.pack(anchor="w", pady=(8, 0))
+        label(panel, "Correct / missed by sign", 14, True).pack(anchor="w", pady=(12, 4))
         table = ui.CTkScrollableFrame(panel, fg_color=SOFT, height=110)
         table.pack(fill="both", expand=True)
         self.stats = {}

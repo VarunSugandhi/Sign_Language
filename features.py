@@ -20,6 +20,9 @@ def frame_features(result, previous=None):
         if slots[side, 0]:
             side = 1 - side
         xyz = np.array([(p.x, p.y, p.z) for p in landmarks], dtype=np.float32)
+        # Ignore severely cropped hands without discarding the other hand.
+        if np.count_nonzero(((xyz[:, :2] < -.04) | (xyz[:, :2] > 1.04)).any(axis=1)) >= 6:
+            continue
         centered = xyz - xyz[0]
         size = max(float(np.linalg.norm(centered[9])), 0.015)
         slots[side] = np.r_[1, xyz[0, :2], size, (centered / size).ravel()]
@@ -58,7 +61,12 @@ def dominant_hand_first(sequence):
 
 def mirrored_rgb(frame):
     import cv2
-    return cv2.cvtColor(cv2.flip(frame, 1), cv2.COLOR_BGR2RGB)
+    rgb = cv2.cvtColor(cv2.flip(frame, 1), cv2.COLOR_BGR2RGB)
+    # Bound the gain so sensor noise in a dark room stays manageable.
+    brightness = rgb[::16, ::16].mean()
+    if brightness < 82:
+        rgb = cv2.convertScaleAbs(rgb, alpha=min(1.85, 82 / max(1, brightness)))
+    return rgb
 
 
 def make_hand_tracker():
@@ -67,6 +75,7 @@ def make_hand_tracker():
     options = vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_buffer=tracker_bytes()),
         running_mode=vision.RunningMode.VIDEO, num_hands=2,
+        min_hand_presence_confidence=.55, min_tracking_confidence=.55,
     )
     return vision.HandLandmarker.create_from_options(options)
 

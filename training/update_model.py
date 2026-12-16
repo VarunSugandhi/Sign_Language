@@ -141,7 +141,16 @@ def update(archive, source, folder, epochs, *, include_reserved=False):
                  for key, item in latest.items() if key != new_hash]
     additions.append(load_examples(archive, labels, include_reserved=include_reserved))
     vx, vt, visible = evaluation_inputs(parts["val"], labels)
-    base = metrics(probabilities(model, vx), vt, visible, recognizer.threshold, labels)
+    def cutoffs(probs, threshold):
+        guarded = config.get("guarded_labels", ())
+        limits = np.array([max(threshold, config["guard_threshold"]) if k in guarded else threshold
+                           for k in labels])
+        return limits[probs.argmax(1)]
+
+    def evaluate(probs, truth, seen, threshold):
+        return metrics(probs, truth, seen, cutoffs(probs, threshold), labels)
+
+    base = evaluate(probabilities(model, vx), vt, visible, recognizer.threshold)
     # Store baseline predictions before changing any weights. Test sets are scored
     # after model and threshold selection, and never influence gradient updates.
     test_sets = {"public_videos": parts["test"]}
@@ -156,7 +165,7 @@ def update(archive, source, folder, epochs, *, include_reserved=False):
     use_photo_validation = bool(len(photo_y)) and not include_reserved
 
     def photo_correct(probs, threshold):
-        return int(((probs.argmax(axis=1) == photo_y) & (probs.max(axis=1) >= threshold)).sum())
+        return int(((probs.argmax(axis=1) == photo_y) & (probs.max(axis=1) >= cutoffs(probs, threshold))).sum())
 
     def selection_score(groups, correct):
         if use_photo_validation:
@@ -182,7 +191,7 @@ def update(archive, source, folder, epochs, *, include_reserved=False):
             if include_reserved:
                 thresholds = sorted(thresholds, key=lambda t: abs(t - recognizer.threshold))
             for t in thresholds:
-                score = metrics(probs, vt, visible, t, labels)
+                score = evaluate(probs, vt, visible, t)
                 if any(score[k]["correct"] < base[k]["correct"] - 1 for k in base):
                     continue
                 correct = photo_correct(photos, t) if use_photo_validation else None
@@ -211,8 +220,8 @@ def update(archive, source, folder, epochs, *, include_reserved=False):
         for key, (x, truth, seen) in evaluations.items():
             p = probabilities(final.model, x)
             np.testing.assert_allclose(p, probabilities(model, x), rtol=1e-6, atol=1e-7)
-            report["tests"][key] = {"before": metrics(before[key], truth, seen, recognizer.threshold, labels),
-                                    "after": metrics(p, truth, seen, threshold, labels)}
+            report["tests"][key] = {"before": evaluate(before[key], truth, seen, recognizer.threshold),
+                                    "after": evaluate(p, truth, seen, threshold)}
         if digest(CLASSIFIER) != parent:
             raise RuntimeError("The installed model changed during training. Please retry.")
         cached = cache / (new_hash + ".npz")

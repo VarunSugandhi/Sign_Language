@@ -1,5 +1,8 @@
 """Training controls for the desktop app."""
 import tkinter as tk
+from queue import SimpleQueue
+import customtkinter as ui
+from interface import TEAL, SOFT, INK, WHITE, button, active, font
 from tkinter import ttk
 
 from project import DEMO_LABELS, LABELS, OTHER, sign_name
@@ -27,6 +30,7 @@ class TrainingDialog(tk.Toplevel):
         self.executor = executor
         self.on_trained = on_trained
         self.future = None
+        self.epochs = SimpleQueue()
         self.plan = tk.StringVar(self, value="Three signs")
         self.validation = tk.StringVar(self, value="C")
         self.test = tk.StringVar(self, value="D")
@@ -38,8 +42,9 @@ class TrainingDialog(tk.Toplevel):
         ttk.Label(panel, wraplength=480, text="Choose the signs you recorded. Your recordings update the same "
                   "model you use in Sign & speak.").pack(anchor="w", pady=4)
         self.fields = []
-        plan = ttk.Combobox(panel, textvariable=self.plan, state="readonly",
-                            values=("Three signs", "Full vocabulary", *(sign_name(label) for label in LABELS)))
+        plan = ui.CTkOptionMenu(panel, variable=self.plan, font=font(), fg_color=SOFT,
+                                text_color=INK, button_color=TEAL, height=34,
+                                values=["Three signs", "Full vocabulary", *map(sign_name, LABELS)])
         plan.pack(fill="x", pady=(4, 8))
         self.fields.append(plan)
         ids = ttk.Frame(panel)
@@ -48,7 +53,7 @@ class TrainingDialog(tk.Toplevel):
             box = ttk.Frame(ids)
             box.pack(side="left", padx=(0, 14))
             ttk.Label(box, text=title).pack(anchor="w")
-            entry = ttk.Entry(box, textvariable=var, width=20)
+            entry = ui.CTkEntry(box, textvariable=var, width=180, fg_color=WHITE, font=font())
             entry.pack(anchor="w")
             self.fields.append(entry)
         ttk.Label(panel, wraplength=480, text="Your other teammates teach the signs. The validation participant "
@@ -57,7 +62,7 @@ class TrainingDialog(tk.Toplevel):
         table = ttk.Frame(panel)
         table.pack(fill="both", expand=True)
         columns = ("Sign", "Training", "Validation", "Final test")
-        self.table = ttk.Treeview(table, columns=columns, show="headings", height=7)
+        self.table = ttk.Treeview(table, columns=columns, show="headings", height=5)
         for col in columns:
             self.table.heading(col, text=col)
             self.table.column(col, width=172 if col == "Sign" else 85, anchor="center")
@@ -66,17 +71,21 @@ class TrainingDialog(tk.Toplevel):
         scroll.pack(side="right", fill="y")
         self.table.pack(fill="both", expand=True)
         ttk.Label(panel, textvariable=self.status, wraplength=480).pack(anchor="w", pady=10)
-        self.progress = ttk.Progressbar(panel, mode="indeterminate")
+        self.progress = ui.CTkProgressBar(panel, progress_color=TEAL, fg_color=SOFT)
         buttons = ttk.Frame(panel)
         self.buttons = buttons
         buttons.pack(fill="x")
-        self.back = ttk.Button(buttons, text="Back to recording", command=self.destroy)
+        self.back = button(buttons, "Back to recording", self.destroy)
         self.back.pack(side="left")
-        self.start = ttk.Button(buttons, text="Train model", command=self.start_training)
+        self.start = button(buttons, "Train model", self.start_training, True)
         self.start.pack(side="right")
         for var in (self.plan, self.validation, self.test):
             var.trace_add("write", self.refresh)
         self.refresh()
+        self.update_idletasks()
+        x = max(0, parent.winfo_rootx() + (parent.winfo_width()-self.winfo_reqwidth())//2)
+        y = max(0, parent.winfo_rooty() + (parent.winfo_height()-self.winfo_reqheight())//2)
+        self.geometry(f"+{x}+{y}")
         self.grab_set()
 
     def selection(self):
@@ -108,35 +117,39 @@ class TrainingDialog(tk.Toplevel):
                     message = f"Next, record {sign_name(label)} with participant {self.validation.get().strip()} for validation."
                     break
         self.status.set(message or "Ready to train. For a first demo, aim for 10 clips per sign per training participant and 5 per sign for validation.")
-        self.start.state(["disabled"] if message else ["!disabled"])
+        active(self.start, not message)
 
     def start_training(self):
         labels, validation, test = self.selection()
         for field in (*self.fields, self.start, self.back):
-            field.state(["disabled"])
+            active(field, False)
         self.protocol("WM_DELETE_WINDOW", self.bell)
         self.status.set("Training on your recordings. This window will return to recognition when the model is ready.")
 
         def fit():
-            return train(load_samples(), labels, validation, test)
+            return train(load_samples(), labels, validation, test,
+                         progress=lambda step, total: self.epochs.put((step, total)))
 
         self.progress.pack(fill="x", pady=(0, 10), before=self.buttons)
-        self.progress.start(15)
+        self.progress.set(0)
         self.future = self.executor.submit(fit)
         self.after(200, self.finish_training)
 
     def finish_training(self):
+        while not self.epochs.empty():
+            step, total = self.epochs.get()
+            self.progress.set(step / total)
+            self.status.set(f"Epoch {step} of {total}   ·   {step / total:.0%}   ·   May finish early")
         if not self.future.done():
             self.after(200, self.finish_training)
             return
-        self.progress.stop()
         self.progress.pack_forget()
         try:
             labels = self.future.result()
         except Exception as error:
             self.protocol("WM_DELETE_WINDOW", self.destroy)
             for field in (*self.fields, self.start, self.back):
-                field.state(["!disabled"])
+                active(field, True)
             self.status.set(f"Training failed. {error}")
             return
         self.destroy()
