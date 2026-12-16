@@ -1,7 +1,7 @@
 """Draw a skeleton on the exact camera image that produced its landmarks."""
 import cv2
 
-from features import make_hand_tracker, mirrored_rgb
+from features import frame_features, make_hand_tracker, mirrored_rgb
 
 # RGB colors run from thumb to little finger, matching the camera preview.
 FINGERS = (
@@ -35,17 +35,26 @@ class HandPreview:
     """One video tracker per camera session. Used on the preview worker only."""
     def __init__(self):
         self.tracker = None
+        self.previous = None
 
-    def render(self, frame, timestamp_ms):
-        import mediapipe as mp
-
+    def warm_up(self):
         if self.tracker is None:
             self.tracker = make_hand_tracker()
+
+    def render(self, frame, timestamp_ms):
+        return self.track(frame, timestamp_ms)[:2]
+
+    def track(self, frame, timestamp_ms, overlay=True):
+        import mediapipe as mp
+
+        self.warm_up()
         rgb = mirrored_rgb(frame)
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         result = self.tracker.detect_for_video(image, timestamp_ms)
-        draw_hands(rgb, result.hand_landmarks)
-        return rgb, len(result.hand_landmarks)
+        self.previous = frame_features(result, self.previous)
+        if overlay:
+            draw_hands(rgb, result.hand_landmarks)
+        return rgb, len(result.hand_landmarks), self.previous
 
     def close(self):
         if self.tracker is not None:

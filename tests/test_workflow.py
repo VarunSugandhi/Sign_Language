@@ -100,13 +100,18 @@ class WorkflowTests(unittest.TestCase):
                 Recognizer(path)
 
     def test_vocabulary(self):
-        self.assertEqual(len(set(LABELS)), 23)
+        self.assertEqual(len(set(LABELS)), 29)
         self.assertEqual(DEMO_LABELS, ("HI", "THUMBS_UP", "THUMBS_DOWN"))
         for label, text in (("HI", "Hi."), ("THUMBS_UP", "Thumbs up."), ("THUMBS_DOWN", "Thumbs down."),
                             ("STOP", "Stop."), ("FINISHED", "Finished.")):
             self.assertIn(label, LABELS)
             self.assertEqual(phrase(label, spoken=True), text)
         self.assertEqual(phrase("HELP_ME"), "I need help.")
+        self.assertEqual(sign_name("FOOD"), "Food / Eat")
+        self.assertEqual(phrase("FOOD"), "Food / Eat.")
+        self.assertEqual(phrase("FOOD", spoken=True), "Food.")
+        for label in ("PLEASE", "SORRY", "GOODBYE", "WATER", "OKAY"):
+            self.assertEqual(phrase(label, spoken=True), label.capitalize() + ".")
         self.assertEqual(phrase("AGAIN"), "Please repeat that.")
         for label, name in (("THUMBS_UP", "Thumbs Up / Like"), ("THUMBS_DOWN", "Thumbs Down / Dislike")):
             self.assertEqual(sign_name(label), name)

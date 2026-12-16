@@ -7,3 +7,6 @@ THANK_YOU  4a.6001-thankyou-2022_12_16_00_12_19.182-0.mp4
 YES  4a.6001-yes-2023_01_04_22_50_18.530-0.mp4
 NO  4a.6001-no-2022_12_16_00_32_03.783-0.mp4
 FINISHED  4a.6001-finish-2022_12_16_00_14_19.087-0.mp4
+
+illustrations.npz contains original schematic poses for 24 signs. These diagrams
+illustrate hand position and motion. Refer to the accompanying text for placement.

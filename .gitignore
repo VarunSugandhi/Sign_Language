@@ -7,3 +7,4 @@ models/*.keras
 !models/public_signs.keras
 models/gesture_recognizer.task
 *.partial
+/Sign Language.exe

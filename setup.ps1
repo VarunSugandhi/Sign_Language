@@ -26,4 +26,9 @@ if ((Test-Path -LiteralPath $oldStarter) -and (Get-FileHash -LiteralPath $oldSta
 }
 & $interpreter -m pip check
 if ($LASTEXITCODE) { throw 'Dependency check failed.' }
-Write-Host 'Setup complete. Open run.cmd, start the camera, and capture one of the listed signs.'
+try {
+    & (Join-Path $PSScriptRoot 'build-launcher.ps1')
+} catch {
+    Write-Warning "The optional desktop launcher was not built. $($_.Exception.Message)"
+}
+Write-Host 'Setup complete. Open Sign Language.exe or run.cmd. Start the camera, then click Capture sign.'

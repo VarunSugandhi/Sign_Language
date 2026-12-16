@@ -60,13 +60,15 @@ class TrainingDialog(tk.Toplevel):
         self.table = ttk.Treeview(table, columns=columns, show="headings", height=7)
         for col in columns:
             self.table.heading(col, text=col)
-            self.table.column(col, width=124 if col == "Sign" else 85, anchor="center")
+            self.table.column(col, width=172 if col == "Sign" else 85, anchor="center")
         scroll = ttk.Scrollbar(table, command=self.table.yview)
         self.table.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
         self.table.pack(fill="both", expand=True)
         ttk.Label(panel, textvariable=self.status, wraplength=480).pack(anchor="w", pady=10)
+        self.progress = ttk.Progressbar(panel, mode="indeterminate")
         buttons = ttk.Frame(panel)
+        self.buttons = buttons
         buttons.pack(fill="x")
         self.back = ttk.Button(buttons, text="Back to recording", command=self.destroy)
         self.back.pack(side="left")
@@ -118,6 +120,8 @@ class TrainingDialog(tk.Toplevel):
         def fit():
             return train(load_samples(), labels, validation, test)
 
+        self.progress.pack(fill="x", pady=(0, 10), before=self.buttons)
+        self.progress.start(15)
         self.future = self.executor.submit(fit)
         self.after(200, self.finish_training)
 
@@ -125,6 +129,8 @@ class TrainingDialog(tk.Toplevel):
         if not self.future.done():
             self.after(200, self.finish_training)
             return
+        self.progress.stop()
+        self.progress.pack_forget()
         try:
             labels = self.future.result()
         except Exception as error:

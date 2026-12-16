@@ -1,18 +1,39 @@
-def speak(text):
-    """Called on a background thread; Windows SAPI needs COM on that thread."""
+"""Offline Windows speech. COM and its voice objects stay on the worker thread."""
+from contextlib import contextmanager
+
+
+@contextmanager
+def _speaker():
     import pythoncom
-    import pyttsx3
+    from win32com.client import Dispatch
 
     pythoncom.CoInitialize()
     try:
-        engine = pyttsx3.init("sapi5")
-        for voice in engine.getProperty("voices"):
-            if any("en" == str(lang).lower()[:2] for lang in voice.languages):
-                engine.setProperty("voice", voice.id)
-                break
-        engine.say(text)
-        engine.runAndWait()
-        engine.stop()
+        engine = Dispatch("SAPI.SpVoice")
+        yield engine
         del engine
     finally:
         pythoncom.CoUninitialize()
+
+
+def voices():
+    with _speaker() as engine:
+        return [item.GetDescription() for item in engine.GetVoices()]
+
+
+def speak(text, voice="", rate=0, volume=100, stop=None):
+    if stop is not None and stop.is_set():
+        return
+    with _speaker() as engine:
+        if voice:
+            for item in engine.GetVoices():
+                if item.GetDescription() == voice:
+                    engine.Voice = item
+                    break
+        engine.Rate = rate
+        engine.Volume = volume
+        engine.Speak(text, 3)
+        while not engine.WaitUntilDone(60):
+            if stop is not None and stop.is_set():
+                engine.Speak("", 3)
+                break

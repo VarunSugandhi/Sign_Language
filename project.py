@@ -29,14 +29,40 @@ PHRASES = {
     "NO": "No.", "AGAIN": "Please repeat that.",
     "HI": "Hi.", "THUMBS_UP": "Thumbs up.", "THUMBS_DOWN": "Thumbs down.",
     "STOP": "Stop.", "FINISHED": "Finished.",
+    "PLEASE": "Please.", "SORRY": "Sorry.", "GOODBYE": "Goodbye.",
+    "WATER": "Water.", "FOOD": "Food.", "OKAY": "Okay.",
 }
 NUMBERS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
-GESTURE_NAMES = {"THUMBS_UP": "Thumbs Up / Like", "THUMBS_DOWN": "Thumbs Down / Dislike"}
+GESTURE_NAMES = {"THUMBS_UP": "Thumbs Up / Like", "THUMBS_DOWN": "Thumbs Down / Dislike",
+                 "FOOD": "Food / Eat"}
+ESSENTIALS = ("PLEASE", "HELP_ME", "SORRY", "GOODBYE", "WATER", "FOOD", "OKAY")
 LABELS = tuple(PHRASES) + tuple(str(i) for i in range(10))
 OTHER = "OTHER"  # Unrelated movements for validation and evaluation.
 DEMO_LABELS = ("HI", "THUMBS_UP", "THUMBS_DOWN")
 RECORDING_TIPS = {
-    "HELP_ME": "Rest your thumb-up fist on your other open palm. Move both hands together toward yourself.",
+    "THANK_YOU": "Move a flat hand from your chin outward toward the listener.",
+    "YES": "Nod your closed fist up and down at the wrist.",
+    "NO": "Close your index and middle fingers against your thumb.",
+    "I_LOVE_YOU": "Extend your thumb, index finger and little finger with your palm facing out.",
+    "AGAIN": "Bring the fingertips of your curved dominant hand into your other open palm.",
+    "COME_HERE": "Curl your index finger toward yourself in a beckoning motion.",
+    "0": "Curve your fingers toward your thumb to form an O.",
+    "1": "Raise your index finger and tuck the other fingers in.",
+    "2": "Extend your index and middle fingers in a V.",
+    "3": "Extend your thumb, index and middle fingers.",
+    "4": "Extend four fingers and fold the thumb across your palm.",
+    "5": "Spread all five fingers.",
+    "6": "Touch your thumb to your little finger. Extend the other three fingers.",
+    "7": "Touch your thumb to your ring finger. Extend the other three fingers.",
+    "8": "Touch your thumb to your middle finger. Extend the other three fingers.",
+    "9": "Touch your thumb to your index finger. Extend the other three fingers.",
+    "PLEASE": "Place a flat hand on your chest and move it in a small circle.",
+    "HELP_ME": "Rest a thumb-up fist on your other palm. Lift both hands toward yourself. Confirm “I need help” before adding it.",
+    "SORRY": "Make a fist with your thumb alongside your fingers. Circle it over your chest.",
+    "GOODBYE": "Face your palm outward. Bend your fingers down and open them again twice. For Hi, wave sideways.",
+    "WATER": "Make a W with your index, middle and ring fingers. Tap the index side of your hand against your chin.",
+    "FOOD": "Bring your fingertips and thumb together and tap them against your lips.",
+    "OKAY": "Form an O, then a K. Raise your index and middle fingers with the thumb between them.",
     "HI": "Face the camera and wave your open hand side to side.",
     "HELLO": "Move a flat hand outward from your forehead in a short salute.",
     "THUMBS_UP": "Make a fist with your thumb pointing up. Hold it during capture.",

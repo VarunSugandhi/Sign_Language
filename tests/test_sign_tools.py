@@ -17,6 +17,26 @@ from webcam_test import TRIALS, WebcamTest
 
 
 class SignToolsTests(unittest.TestCase):
+    def test_help_needs_confirmation_even_at_full_confidence(self):
+        self.assertTrue(needs_confirmation("HELP_ME", 1.0))
+        app = Mock(spec=SignApp)
+        app.pending = Future()
+        app.pending.set_result(("HELP_ME", 1.0))
+        app.speaking = app.test = None
+        app.collect = False
+        app.state = "processing"
+        app.status = Mock()
+        app.review_bar = Mock()
+        app.entries = []
+        SignApp.check_worker(app)
+        self.assertEqual(app.state, "review")
+        self.assertIn("I need help", app.status.set.call_args.args[0])
+        self.assertEqual(app.entries, [])
+        app.refresh_message.assert_not_called()
+        SignApp.review(app, None)
+        self.assertEqual(app.entries, [])
+        app.capture.assert_not_called()
+
     def test_confident_sign_can_require_review(self):
         for enabled in (True, False):
             app = Mock(spec=SignApp)
