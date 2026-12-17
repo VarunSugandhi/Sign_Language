@@ -16,18 +16,21 @@ internal static class Launcher
             string python = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                          @"BCG586-ASL\venv\Scripts\python.exe");
             string runtime = Path.Combine(folder, "runtime");
-            if (Directory.Exists(runtime))
+            bool portable = Directory.Exists(runtime) || File.Exists(Path.Combine(folder, "START HERE.txt"));
+            if (portable)
                 python = Path.Combine(runtime, "python.exe");
             if (!File.Exists(python) || !File.Exists(Path.Combine(folder, "app.py")))
-                throw new FileNotFoundException("Keep the launcher in the project folder and run setup.ps1 first.");
+                throw new FileNotFoundException(portable
+                    ? "Extract the entire ZIP before opening Sign Language.exe. Keep the runtime folder with the app."
+                    : "Keep the launcher in the project folder and run setup.ps1 first.");
             var start = new ProcessStartInfo(python, check
-                ? "-c \"import app; app.Recognizer(); app.HandPreview().warm_up()\""
+                ? "-c \"import app; app.Recognizer(); tracker = app.HandPreview(); tracker.warm_up(); tracker.close()\""
                 : "app.py") {
                 WorkingDirectory = folder,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            if (Directory.Exists(runtime))
+            if (portable)
             {
                 start.EnvironmentVariables["PYTHONHOME"] = runtime;
                 start.EnvironmentVariables["PYTHONPATH"] = folder;
@@ -38,7 +41,9 @@ internal static class Launcher
             {
                 app.WaitForExit();
                 if (app.ExitCode == 0) return 0;
-                throw new Exception("The app exited unexpectedly. Open run.cmd to see details.");
+                throw new Exception(portable
+                    ? "The app could not run. Extract the entire ZIP into a new folder on a 64-bit Windows computer and try again."
+                    : "The app exited unexpectedly. Open run.cmd to see details.");
             }
         }
         catch (Exception error)

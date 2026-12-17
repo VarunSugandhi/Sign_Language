@@ -14,6 +14,21 @@ from recognition import Recognizer, framing_checks, has_wave
 
 
 class Refinements(unittest.TestCase):
+    def test_queue_and_cancel_capture_while_loading(self):
+        app = Mock(spec=SignApp)
+        app.state, app.test, app.collect = "idle", False, False
+        app.streaming, app.model_ready = False, False
+        app.loading, app.camera, app.hand_preview = Future(), Mock(), Mock()
+        app.stream = Mock()
+        app.continuous_mode.return_value = True
+        SignApp.capture(app)
+        self.assertTrue(app.streaming)
+        app.stream.reset.assert_called_once()
+        SignApp.capture(app)
+        app.stop_stream.assert_called_once()
+        app.camera.release.assert_not_called()
+
+
     def test_number_and_punctuation(self):
         text = ""
         for sign in ("HELLO", "0", "1", "2", "YES"):
@@ -79,12 +94,35 @@ class LiveVerification(unittest.TestCase):
         self.assertFalse(self.check("HELLO"))
         self.assertTrue(self.check("HELP_ME", candidate=("HELP_ME", 1.0)))
         self.assertTrue(self.check("STOP"))
-        self.assertFalse(self.check("STOP", candidate=("STOP", 1.0)))
+        self.assertTrue(self.check("STOP", candidate=("STOP", 1.0)))
 
     def test_disagreement_never_changes_original_label_or_auto_adds(self):
         for i in range(1, 7):
             with self.subTest(window=i):
                 self.assertTrue(self.check("HELLO", unstable=i))
+
+    def test_brief_thumb_requires_consistent_probes_and_review(self):
+        self.rec.labels = ["THUMBS_UP", "THUMBS_DOWN", "1"]
+        self.clip[14:] = 0
+        self.clip[:14, 17] = -1
+        for last, expected in ((.99, "THUMBS_UP"), (.25, None)):
+            primary = Mock()
+            primary.numpy.return_value = np.tile([.6, .2, .2], (7, 1))
+            probes = Mock()
+            probes.numpy.return_value = np.array([[1, 0, 0], [1, 0, 0], [last, 1-last, 0]])
+            self.rec.model.side_effect = [primary, probes]
+            guess, _, review = self.rec.predict_live(self.clip, self.timings, None)
+            self.assertEqual(guess, expected)
+            self.assertTrue(review)
+
+    def test_pose_conflict_requires_review(self):
+        self.rec.labels = ["THUMBS_UP", "THUMBS_DOWN", "1"]
+        self.clip[:, 17] = 1
+        self.assertTrue(self.check("THUMBS_UP"))
+        self.assertFalse(self.check("THUMBS_DOWN"))
+        self.assertTrue(self.check("1"))
+        self.clip[:, 29] = -1
+        self.assertFalse(self.check("1"))
 
     def test_wave_needs_a_reversal(self):
         self.assertFalse(has_wave(self.clip))

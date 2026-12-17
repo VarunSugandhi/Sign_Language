@@ -21,7 +21,7 @@ def replay_result(recognizer, features):
             label, score, review = recognizer.predict_live(clip, stream.timing_checks(), stream.candidate)
             result = stream.confirm(label, score)
             if result is not None:
-                return result[0], review or needs_confirmation(*result)
+                return result[0], stream.quick or review or needs_confirmation(*result)
     return None, False
 
 

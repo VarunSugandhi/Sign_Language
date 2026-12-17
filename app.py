@@ -15,7 +15,7 @@ from PIL import Image, ImageTk
 from camera_preview import HandPreview
 from continuous import ContinuousCapture
 from features import HAND_WIDTH, extract_clip, mirrored_rgb
-from interface import INK, MINT, SOFT, TEAL, WHITE, active
+from interface import INK, MINT, MUTED, SOFT, TEAL, WHITE, active
 from preferences import Preferences, read_options, save_options
 from project import CLASSIFIER, DEMO_LABELS, GESTURE_NAMES, RECORDING_TIPS, append_token, phrase, sign_name
 from recognition import Recognizer, needs_confirmation, read_config, rejection_reason
@@ -24,7 +24,7 @@ from speech import speak
 from training.dataset import iter_samples, save_sample
 from training.dialog import TrainingDialog
 from webcam_test import TRIALS, WebcamTest
-from workspace import Workspace, icon
+from workspace import Workspace
 
 
 class SignApp(Workspace):
@@ -118,12 +118,22 @@ class SignApp(Workspace):
     def change_mode(self, mode):
         self.persist()
         self.prompt()
+        self.update_controls()
+
+    def continuous_mode(self):
+        return not self.collect and not self.test and self.mode.get() == "Continuous"
 
     def prompt(self):
         if not self.camera:
             self.status.set("Start the camera to begin.")
+        elif self.streaming:
+            if self.loading or not self.preview_has_result:
+                self.status.set("Getting ready… Capture will start automatically.")
+            else:
+                self.status.set("Show a sign. Lower your hands between signs.")
         elif self.loading:
-            self.status.set("Camera ready. Loading recognition…")
+            self.status.set("Click Capture sign to start when ready." if self.continuous_mode()
+                            else "Camera ready. Loading recognition…")
         elif self.mode.get() == "Continuous":
             self.status.set("Click Capture sign once. Lower your hands between signs.")
         else:
@@ -167,19 +177,27 @@ class SignApp(Workspace):
         idle = self.state == "idle"
         camera_on = self.camera is not None
         available = self.opening is None and (idle or self.streaming)
+        preparing = self.streaming and (self.loading is not None or not self.preview_has_result)
+        self.camera_title.configure(text="Getting ready" if preparing else "●  Capturing" if self.streaming
+                                    else "Camera", text_color=TEAL if self.streaming else INK)
+        reviewing = self.state in ("live_review", "review")
+        self.result_title.configure(text="CONFIRM SIGN" if reviewing else "LAST SIGN",
+                                    text_color="#96530D" if reviewing else MUTED)
         self.camera_button.configure(text="Opening…" if self.opening else "Stop camera" if camera_on else "Start camera",
                                      fg_color=SOFT if camera_on else TEAL, text_color=INK if camera_on else WHITE,
                                      hover_color=MINT if camera_on else "#065F58",
-                                     image=icon(0xE714, 22, TEAL if camera_on else WHITE))
+                                     image=self.camera_icons[int(camera_on)])
         active(self.camera_button, available)
-        ready = self.model_ready and (not self.test or self.trial is not None)
+        ready = (self.model_ready and (not self.test or self.trial is not None)
+                 or self.loading is not None and self.continuous_mode())
         if self.collect:
             ready = bool(self.signer.get().strip() and self.session.get().strip())
         can_capture = available and camera_on and ready
-        self.capture_button.configure(text="Stop capturing" if self.streaming else "Record example" if self.collect
+        self.capture_button.configure(text="Cancel start" if preparing else "Stop capturing" if self.streaming
+                                      else "Record example" if self.collect
                                       else "Record attempt" if self.test else "Capture sign",
-                                      fg_color=TEAL if can_capture else SOFT, text_color=WHITE,
-                                      hover_color="#065F58")
+                                      fg_color="#A64045" if self.streaming else TEAL if can_capture else SOFT,
+                                      text_color=WHITE, hover_color="#843237" if self.streaming else "#065F58")
         active(self.capture_button, can_capture)
         active(self.mode, idle and not self.streaming)
         active(self.settings_button, idle and not self.streaming and self.opening is None)
@@ -261,6 +279,7 @@ class SignApp(Workspace):
     def message_controls(self):
         has_text = bool(self.text())
         active(self.replay_button, bool(self.last_spoken) and self.speaking is None)
+        active(self.copy_button, has_text)
         active(self.clear_button, has_text)
         active(self.speak_button, has_text or self.speaking is not None)
         self.speak_button.configure(text="Stop speech" if self.speaking else "Speak")
@@ -350,6 +369,8 @@ class SignApp(Workspace):
                 self.model_ready = True
                 self.model_status.configure(text=f"●   Offline   ·   {len(self.labels)} signs")
             except Exception as error:
+                if self.streaming:
+                    self.stop_stream()
                 self.model_status.configure(text="Model unavailable")
                 self.status.set(f"Could not load model. {error}")
             self.loading = None
@@ -387,20 +408,20 @@ class SignApp(Workspace):
             return
         if self.state != "idle" or (self.test and self.trial is None):
             return
-        if not self.collect and not self.model_ready:
-            self.status.set("Waiting for the sign model.")
+        if not self.collect and not self.model_ready and not (self.loading and self.continuous_mode()):
+            self.status.set("Waiting for the sign model." if self.loading else "Sign model unavailable.")
             return
         if self.camera is None:
             self.status.set("Start the camera first.")
             return
-        if not self.collect and not self.test and self.mode.get() == "Continuous":
+        if self.continuous_mode():
             if self.hand_preview is None:
                 self.status.set("Restart the camera to restore tracking, or choose Single sign.")
                 return
             self.stream.reset()
             self.streaming = True
             self.stream_start = time.monotonic()
-            self.status.set("Capturing continuously. Show a sign, then lower your hands.")
+            self.prompt()
             self.update_controls()
             return
         self.target = (self.label.get(), self.signer.get().strip(), self.session.get().strip())
@@ -471,7 +492,7 @@ class SignApp(Workspace):
         if result:
             guess, score = result
             self.show_result(guess, score)
-            if (review or needs_confirmation(guess, score)
+            if (self.stream.quick or review or needs_confirmation(guess, score)
                     or self.confirm_every_sign.get()):
                 self.state = "live_review"
                 self.review_label = guess
@@ -482,7 +503,7 @@ class SignApp(Workspace):
                 self.entries.append(guess)
                 self.refresh_message()
                 self.status.set("Added. Lower your hands briefly for the next sign.")
-        elif guess is None:
+        elif guess is None or self.stream.quick:
             self.status.set("Unsure of this sign. Try again with your whole hand in view.")
 
     def show_result(self, guess, score):
@@ -576,7 +597,13 @@ class SignApp(Workspace):
         if self.preview_job is not None and self.preview_job.done():
             try:
                 rgb, count, features = self.preview_job.result()
-                self.feed_live(self.preview_time, features)
+                if not self.preview_has_result:
+                    self.preview_has_result = True
+                    if self.streaming:
+                        self.prompt()
+                        self.update_controls()
+                if self.model_ready:
+                    self.feed_live(self.preview_time, features)
                 tracked = int(features[0]) + int(features[HAND_WIDTH])
                 hint = ("Looking for hands", "1 hand in view", "2 hands in view")[tracked]
                 if count > tracked or max(features[3], features[HAND_WIDTH + 3]) > .48:
@@ -600,8 +627,6 @@ class SignApp(Workspace):
             if self.hand_preview is not None and self.preview_has_result:
                 return
             rgb = mirrored_rgb(frame)
-        else:
-            self.preview_has_result = True
         image = Image.fromarray(rgb)
         image.thumbnail((max(1, self.preview.winfo_width()), max(1, self.preview.winfo_height())))
         self.photo = ImageTk.PhotoImage(image)

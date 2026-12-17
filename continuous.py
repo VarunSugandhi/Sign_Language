@@ -18,16 +18,21 @@ class ContinuousCapture:
         self.locked = False
         self.progress = 0
         self.final = False
+        self.quick = False
 
     def feed(self, now, features, busy=False):
         visible = bool(features[0] or features[HAND_WIDTH])
         if not visible:
             if self.last_seen is not None and now - self.last_seen >= .32 and not busy:
+                duration = self.last_seen - self.frames[0][0]
+                # A rapid sign needs six separate observations and explicit review.
+                rapid = .20 <= duration < .33 and len(self.frames) >= 6
                 if (not self.locked and not self.final and len(self.frames) >= 5
-                        and self.last_seen - self.frames[0][0] >= .33):
+                        and (duration >= .33 or rapid)):
                     # Dynamic signs may finish before the second rolling prediction.
                     # The training clips include the lead-in and return to rest.
                     self.final = True
+                    self.quick = rapid
                     return self.sample(self.last_seen, padding=5)
                 self.reset()
             return None
@@ -67,6 +72,8 @@ class ContinuousCapture:
 
     def confirm(self, guess, score):
         """Confirm a completed sign on release or require two matching live windows."""
+        if self.quick and score < .98:
+            return None
         if self.final and guess is not None:
             self.locked = True
             if not self.release_only(guess):

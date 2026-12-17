@@ -2,7 +2,7 @@
 import cv2
 import numpy as np
 
-from features import frame_features, make_hand_tracker, mirrored_rgb
+from features import HAND_WIDTH, RecoveryView, frame_features, make_hand_tracker, mirrored_rgb
 
 # RGB colors run from thumb to little finger, matching the camera preview.
 FINGERS = (
@@ -37,6 +37,9 @@ class HandPreview:
     def __init__(self):
         self.tracker = None
         self.previous = None
+        self.recovery = RecoveryView()
+        self.misses = 0
+        self.enhance = False
         self.drawn = []
 
     def warm_up(self):
@@ -51,9 +54,21 @@ class HandPreview:
 
         self.warm_up()
         rgb = mirrored_rgb(frame)
-        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        result = self.tracker.detect_for_video(image, timestamp_ms)
+        # A single pass per live frame. Try enhanced contrast only in a dim scene.
+        if self.enhance:
+            result = self.recovery.detect(self.tracker, rgb, timestamp_ms)
+        else:
+            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            result = self.tracker.detect_for_video(image, timestamp_ms)
         self.previous = frame_features(result, self.previous)
+        if self.previous[0] or self.previous[HAND_WIDTH]:
+            self.misses = 0
+        else:
+            self.misses += 1
+            if self.misses >= 4:
+                sample = frame[::16, ::16]
+                self.enhance = not self.enhance and 5 < sample.mean() < 60 and sample.std() > 6
+                self.misses = 0
         hands = result.hand_landmarks
         if overlay:
             # Smooth only small display movements. Keep classifier inputs untouched.
@@ -77,3 +92,7 @@ class HandPreview:
         if self.tracker is not None:
             self.tracker.close()
             self.tracker = None
+        self.misses = 0
+        self.enhance = False
+        self.previous = None
+        self.drawn = []

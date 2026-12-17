@@ -61,12 +61,12 @@ You need **64-bit Python 3.13** with Tcl/Tk, a webcam, speakers, and an internet
 
 ### Optional portable Windows folder
 
-On a configured development computer, run `powershell -ExecutionPolicy Bypass -File .\build-launcher.ps1` and then `.\run.cmd build_portable.py`. Use an empty output folder. The build copies the project environment and the current classifier into `results/portable`. Keep that entire folder together and open **Sign Language.exe** inside it. The portable copy is a snapshot. Continue training in the original project. The camera and installed Windows voices still come from the computer running the app.
+On a configured development computer, run `powershell -ExecutionPolicy Bypass -File .\build-launcher.ps1` and then `.\run.cmd build_portable.py`. Use an empty output folder. For a fresh shareable archive, use `.\run.cmd build_portable.py --zip` instead. Extract all of `results/Sign Language Windows.zip` and follow **START HERE.txt**. Both builds check the classifier and hand tracker before finishing. The build copies the project environment and the current classifier into `results/portable`. Keep that entire folder together and open **Sign Language.exe** inside it. The portable copy is a snapshot. Continue training in the original project. The camera and installed Windows voices still come from the computer running the app.
 
 ## Build and speak a message
 
 1. In **Sign & speak**, select **Continuous** and click **Start camera**. The app loads recognition in the background. Bring your hand into view and check the tracking indicator.
-2. Click **Capture sign** once. Perform a sign, such as **Hi**, and keep your hand visible until it is recognized. There is no countdown in this mode.
+2. Click **Capture sign** once. If the app is still loading, wait for **Capturing** or choose **Cancel start**. Perform a sign, such as **Hi**, and keep your hand visible until it is recognized. There is no countdown in this mode.
 3. **Lower your hands out of view briefly between signs.** A held pose counts once. To repeat a sign, lower your hand and show it again.
 4. For **Hi**, wave back and forth. When a short sign finishes, the app checks whether it still recognizes the sign with small changes to timing and framing. Uncertain signs need confirmation. For any suggestion, choose **Add**, **Try again** or **Dismiss**. With the default settings, starting the next sign after lowering your hands skips an unconfirmed suggestion. Enable **Review every sign before adding** in **Settings** for explicit confirmation.
 5. Click **Stop capturing** to pause recognition and keep the preview open. Click **Stop camera** to release the webcam.
@@ -82,7 +82,7 @@ On a configured development computer, run `powershell -ExecutionPolicy Bypass -F
 
 ### How recognition works
 
-OpenCV captures the webcam image. MediaPipe extracts 21 landmarks per hand for up to two hands. The TensorFlow/Keras classifier uses 24 time steps of hand shape and motion. Continuous mode reuses live landmarks, looks for matching predictions across overlapping windows and can check a shorter sign when the hand leaves view. The app rejects low scores and long one-way swipes. The classifier uses a 90% score cutoff, raised to 95% for Help, Stop, 1, Please and I love you. Accepted predictions below 98% need review. Continuous capture also checks stability before adding a sign. Help always needs confirmation. Windows SAPI provides offline speech.
+OpenCV captures the webcam image. MediaPipe extracts 21 landmarks per hand for up to two hands. The TensorFlow/Keras classifier uses 24 time steps of hand shape and motion. Continuous mode reuses live landmarks, looks for matching predictions across overlapping windows and can check a shorter sign when the hand leaves view. The app rejects low scores and long one-way swipes. The classifier uses a 90% score cutoff, raised to 96% for Help, Stop, 1, Please and I love you. Accepted predictions below 98% need review. Continuous capture also checks stability before adding a sign. Help always needs confirmation. Windows SAPI provides offline speech.
 
 ## Team webcam test
 
@@ -94,28 +94,32 @@ These development results use previously collected recordings. The continuous re
 
 | Recorded examples | Single sign | Continuous replay |
 | --- | ---: | ---: |
-| All 29 signs, public clips | 408/502 (81.3%) | 407/502 (81.1%) |
-| Original 22 signs | 319/387 | 321/387 |
-| Seven Essentials | 89/115 | 86/115 |
+| All 29 signs, public clips | 411/502 (81.9%) | 411/502 (81.9%) |
+| Original 22 signs | 323/387 | 323/387 |
+| Seven Essentials | 88/115 | 88/115 |
 | Digits, included in the original set | 104/112 | 105/112 |
 | Thumbs Up / Like | 28/41 | 27/41 |
 | Thumbs Down / Dislike | 43/47 | 42/47 |
-| Unrelated movements correctly rejected | 20/44 | 12/44 |
-| Saved team webcam clips | 9/11 | 8/11 |
+| Unrelated movements correctly rejected | 18/44 | 11/44 |
+| Saved team webcam clips | 9/11 | 9/11 |
 
-The Essentials update trained the same classifier on 219 usable examples of the seven Essentials alongside older data. Water clips previously counted as unrelated are now scored as Water. The 11 team clips cover only digits 1 and 2 and both thumbs gestures. One fragmented thumbs-up recording was missed in continuous replay.
+The table uses the same saved landmarks for each comparison. In a separate check, reprocessing the 39 previously untracked videos and retaining the other 463 feature sequences gave 417/502 correct single-sign predictions (83.1%). This partial rerun does not measure live webcam accuracy.
+
+The classifier was fine-tuned on 321 clips from [DSL-46](https://osf.io/t92sd/) for Again, Help, Finished, No and Hello. The [dataset paper](https://www.mdpi.com/1424-8220/23/1/2) describes how the examples were recorded. The two-handed Come gesture was excluded because the guide teaches one-finger beckoning. Short tracking gaps can trigger a second check. Very fast signs and suggestions recovered by filling a gap need confirmation.
+
+The Essentials update trained the same classifier on 219 usable examples of the seven Essentials alongside older data. Water clips previously counted as unrelated are now scored as Water. The 11 team clips cover only digits 1 and 2 and both thumbs gestures. Continuous mode recovered one fragmented thumbs-up recording for review by checking three visible poses with the same classifier.
 
 | Essentials | Single sign | Continuous replay |
 | --- | ---: | ---: |
-| Please | 17/21 | 16/21 |
-| Help gesture, before confirmation | 7/13 | 6/13 |
-| Sorry | 10/12 | 9/12 |
+| Please | 15/21 | 16/21 |
+| Help gesture, before confirmation | 8/13 | 6/13 |
+| Sorry | 10/12 | 10/12 |
 | Goodbye | 14/19 | 14/19 |
 | Water | 15/18 | 16/18 |
-| Food / Eat | 17/22 | 16/22 |
+| Food / Eat | 17/22 | 17/22 |
 | Okay | 9/10 | 9/10 |
 
-In continuous replay, 313 of 502 supported clips were added correctly without confirmation and 8 were added incorrectly. The remaining correct predictions needed review. Of 44 unrelated clips, 9 were automatically added. A separate test of 41 one-way swipes produced 4 automatic additions. These are replay results and may differ on a webcam. Enable **Review every sign before adding** if you want to check each prediction before speech.
+In continuous replay, 277 of 502 supported clips were added correctly without confirmation and 5 were added incorrectly. The remaining correct predictions needed review. Of 44 unrelated clips, 3 were automatically added. A separate test of 41 one-way swipes produced 2 automatic additions. These are replay results and may differ on a webcam. Enable **Review every sign before adding** if you want to check each prediction before speech.
 
 Training sources include [ASL Citizen](https://www.microsoft.com/en-us/research/project/asl-citizen/), [WLASL](https://dxli94.github.io/WLASL/), [Sign Language Digits](https://github.com/ardamavi/Sign-Language-Digits-Dataset), [Kaggle ASL digits](https://www.kaggle.com/datasets/rayeed045/american-sign-language-digit-dataset), [Jester](https://www.qualcomm.com/developer/software/jester-dataset), [Sparsh Gupta's gesture dataset](https://github.com/imsparsh/Gesture-Recognition-Dataset) and [PopSign](https://signdata.cc.gatech.edu/view/datasets/popsign_v1_0/). See [guide credits](assets/sign-guide/CREDITS.txt) for demonstration sources.
 
