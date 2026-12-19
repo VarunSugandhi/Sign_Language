@@ -20,10 +20,6 @@ $bundle = Join-Path $PSScriptRoot 'models/public_signs.keras'
 if (!(Test-Path -LiteralPath $bundle)) { throw 'Restore models/public_signs.keras from the project before starting the app.' }
 & $interpreter -c "import sys, zipfile, hashlib; z=zipfile.ZipFile(sys.argv[1]); assert hashlib.sha256(z.read('assets/hand_landmarker.task')).hexdigest() == 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1', 'Hand tracker checksum mismatch'" $bundle
 if ($LASTEXITCODE) { throw 'The sign model bundle is incomplete. Restore it from the project.' }
-$oldStarter = Join-Path $PSScriptRoot 'models/gesture_recognizer.task'
-if ((Test-Path -LiteralPath $oldStarter) -and (Get-FileHash -LiteralPath $oldStarter).Hash -eq '97952348CF6A6A4915C2EA1496B4B37EBABC50CBBF80571435643C455F2B0482') {
-    Remove-Item -LiteralPath $oldStarter
-}
 & $interpreter -m pip check
 if ($LASTEXITCODE) { throw 'Dependency check failed.' }
 try {

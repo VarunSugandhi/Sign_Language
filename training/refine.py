@@ -1,18 +1,15 @@
 """Rehearse the installed vocabulary and penalize confident guesses on train-only swipes."""
 import argparse
-import os
 from collections import defaultdict
-from pathlib import Path
-from uuid import uuid4
 
 import numpy as np
 
 from continuous import ContinuousCapture
-from features import dominant_hand_first, has_hand
-from project import CLASSIFIER, OTHER, ROOT
-from recognition import Recognizer, has_wave, is_horizontal_swipe, save_bundle
+from features import HAND_WIDTH, STEPS, dominant_hand_first, has_hand
+from project import CLASSIFIER, DIGITS, GUIDE_VIDEOS, OTHER, ROOT, digest
+from recognition import Recognizer, has_wave, is_horizontal_swipe, model_update
 from training.train_public_model import augment, read_splits
-from training.update_model import digest, load_examples, probabilities
+from training.update_model import load_examples, probabilities
 
 
 def prepare(rows, labels):
@@ -24,7 +21,7 @@ def prepare(rows, labels):
         clips.append(dominant_hand_first(sample.features))
         indices.append((len(clips)-1, False))
         for i, frame in enumerate(np.pad(sample.features, ((0, 6), (0, 0)))):
-            clip = stream.feed(2*i/23, frame)
+            clip = stream.feed(2 * i / (STEPS - 1), frame)
             if clip is not None:
                 clips.append(dominant_hand_first(clip))
                 indices.append((len(clips)-1, stream.final))
@@ -53,7 +50,7 @@ def measure(probs, data, labels, threshold):
         results.append((guesses[first], live))
     correct = np.array(results) == truth[:, None]
     groups = [truth >= 0, truth < 0]
-    for group in [set("0123456789"), {"YES", "NO", "FINISHED", "HELLO", "THANK_YOU"},
+    for group in [DIGITS, GUIDE_VIDEOS,
                   {"THUMBS_UP", "THUMBS_DOWN"}, {"HELP_ME", "AGAIN", "COME_HERE"}]:
         groups.append(np.isin(truth, [labels.index(k) for k in group]))
     return np.array([correct[g].sum(0) for g in groups])
@@ -111,7 +108,7 @@ def refine(folder, swipes, install):
                 if rng.random() < .75:
                     x = augment(x, rng)
                 if rng.random() < .14:
-                    ids = np.flatnonzero(x[:, 0] + x[:, 67])
+                    ids = np.flatnonzero(x[:, 0] + x[:, HAND_WIDTH])
                     if len(ids) >= 5:
                         x = np.pad(x[ids[np.linspace(0, len(ids)-1, 14).round().astype(int)]], ((5,5),(0,0)))
                 rows.append(x)
@@ -154,19 +151,12 @@ def refine(folder, swipes, install):
         layer.trainable = True
     config = dict(rec.config, guarded_labels=risky, guard_threshold=cutoff, refinement=dict(parent=parent, epochs=epoch,
                   negatives=len(negatives), validation=score.tolist(), seed=942))
-    temp = CLASSIFIER.with_name(uuid4().hex + ".keras")
-    try:
-        save_bundle(net, config, temp, CLASSIFIER)
+    with model_update(net, config, parent) as temp:
         checked = Recognizer(temp)
         saved = probabilities(checked.model, validation[0])
         thresholds = np.array([checked.minimum(labels[i]) for i in saved.argmax(1)])
         if not np.array_equal(score, measure(saved, validation, labels, thresholds)):
             raise ValueError("Saved validation results changed")
-        if digest(CLASSIFIER) != parent:
-            raise RuntimeError("Classifier changed during training")
-        os.replace(temp, CLASSIFIER)
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

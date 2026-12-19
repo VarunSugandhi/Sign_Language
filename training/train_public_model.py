@@ -6,9 +6,8 @@ from pathlib import Path
 import numpy as np
 
 from features import HAND_WIDTH, SHAPE, STEPS
-from project import CLASSIFIER, DEMO_LABELS, ESSENTIALS, LABELS, OTHER
+from project import CLASSIFIER, DEMO_LABELS, ESSENTIALS, GUIDE_VIDEOS, LABELS
 from training.dataset import Sample, load_samples
-from training.train_model import fit_recordings, train
 
 
 def read_splits(folder):
@@ -28,7 +27,7 @@ def read_splits(folder):
     archives = (
         ("gesture-clips.npz", "jester", DEMO_LABELS),
         ("sparsh-clips.npz", "sparsh", ("THUMBS_UP", "THUMBS_DOWN")),
-        ("google-asl-clips.npz", "popsign", ("HELLO", "THANK_YOU", "YES", "NO", "FINISHED", *ESSENTIALS)),
+        ("google-asl-clips.npz", "popsign", (*GUIDE_VIDEOS, *ESSENTIALS)),
     )
     for filename, source, allowed_labels in archives:
         gestures = folder / filename
@@ -63,6 +62,8 @@ def augment(sequence, rng):
 
 
 if __name__ == "__main__":
+    from training.train_model import fit_recordings, train
+
     parser = argparse.ArgumentParser(description="Update the installed classifier from prepared recording splits.")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--team-labels", nargs="+", choices=LABELS)

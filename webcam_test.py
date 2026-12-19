@@ -1,13 +1,12 @@
 """Store an independent, resumable team webcam benchmark for each model version."""
-import hashlib
 import sqlite3
 from contextlib import closing
 
 import numpy as np
 
-from project import CLASSIFIER, RESULTS
+from project import CLASSIFIER, DIGITS, RESULTS, digest
 
-SIGNS = ("THUMBS_UP", "THUMBS_DOWN", *(str(i) for i in range(10)))
+SIGNS = ("THUMBS_UP", "THUMBS_DOWN", *DIGITS)
 TRIALS = [(person, label, attempt) for person in "ABCD" for attempt in (1, 2) for label in SIGNS]
 
 
@@ -15,7 +14,7 @@ class WebcamTest:
     def __init__(self, folder=RESULTS, model=CLASSIFIER):
         folder.mkdir(parents=True, exist_ok=True)
         self.model = model
-        self.version = hashlib.sha256(model.read_bytes()).hexdigest()
+        self.version = digest(model)
         self.path = folder / ("webcam-test-" + self.version + ".sqlite3")
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS attempts (
@@ -23,7 +22,7 @@ class WebcamTest:
                 landmarks BLOB, PRIMARY KEY (participant, sign, attempt))""")
 
     def check_model(self):
-        if hashlib.sha256(self.model.read_bytes()).hexdigest() != self.version:
+        if digest(self.model) != self.version:
             raise ValueError("The installed model changed. Reopen Team webcam test to start its benchmark.")
 
     def results(self):

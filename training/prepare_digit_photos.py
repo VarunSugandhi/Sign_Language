@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from features import SCHEMA, frame_features, mirrored_rgb
-from project import tracker_bytes
+from project import DIGITS, tracker_bytes
 
 
 def prepare(archive, output):
@@ -35,7 +35,7 @@ def prepare(archive, output):
             labels.append(match[1])
             if len(labels) % 500 == 0:
                 print(f"Processed {len(labels)} original photos", flush=True)
-    if set(labels) != set("0123456789"):
+    if set(labels) != set(DIGITS):
         raise ValueError("Expected an Input Images folder for each of the ten digits.")
     output.parent.mkdir(parents=True, exist_ok=True)
     temp = output.with_name(uuid4().hex + ".npz")

@@ -5,6 +5,6 @@ data/samples/
 results/
 models/*.keras
 !models/public_signs.keras
-models/gesture_recognizer.task
+models/*.task
 *.partial
 /Sign Language.exe

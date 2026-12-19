@@ -13,8 +13,8 @@ import numpy as np
 
 from camera_preview import FINGERS, draw_hands
 from features import HAND_WIDTH, SHAPE, extract_clip, frame_features, has_hand
-from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, TRACKER_ASSET, phrase, sign_name
-from recognition import Recognizer
+from project import CLASSIFIER, DEMO_LABELS, LABELS, OTHER, TRACKER_ASSET, digest, phrase, sign_name
+from recognition import Recognizer, model_update
 from training.dataset import Sample, load_samples, save_sample
 from training.dialog import recording_rows
 from training.evaluate_model import evaluate
@@ -138,6 +138,21 @@ class WorkflowTests(unittest.TestCase):
             save_sample(sequence, OTHER, "A", "day1", folder)
             sample, = load_samples(folder)
             self.assertEqual((sample.signer, sample.session, sample.label), ("a", "day1", OTHER))
+
+    def test_failed_or_stale_update_keeps_installed_model(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "fixture.keras"
+            shutil.copyfile(CLASSIFIER, path)
+            current = Recognizer(path)
+            original = digest(path)
+            with self.assertRaisesRegex(ValueError, "validation failed"):
+                with model_update(current.model, current.config, original, path):
+                    raise ValueError("validation failed")
+            with self.assertRaisesRegex(ValueError, "Another training run"):
+                with model_update(current.model, current.config, "outdated", path):
+                    pass
+            self.assertEqual(digest(path), original)
+            self.assertEqual(list(path.parent.glob("*.keras")), [path])
 
     def test_train_reload_evaluate_all_labels(self):
         # The goal here is to exercise saved artifacts and splits, not assess accuracy.

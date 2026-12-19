@@ -3,12 +3,12 @@ import argparse
 import os
 import subprocess
 import tempfile
-from zipfile import ZIP_DEFLATED, ZipFile
 import shutil
 import sys
 from pathlib import Path
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from project import ROOT
+from project import GUIDE_VIDEOS, ROOT
 
 
 def build(out):
@@ -25,25 +25,32 @@ def build(out):
         shutil.copy2(base / name, runtime)
     for file in base.glob("*.dll"):
         shutil.copy2(file, runtime)
-    skip = shutil.ignore_patterns("site-packages", "__pycache__", "*.pyc", "include", "pip", "PyInstaller",
-                                  "*.whl", "pip-*.dist-info", "pyinstaller-*.dist-info",
-                                  "_pyinstaller_hooks_contrib", "pyinstaller_hooks_contrib-*.dist-info")
+    # Exclude developer tools, test fixtures and remnants of earlier packaging and speech libraries.
+    excluded = (
+        "site-packages", "__pycache__", "*.pyc", "include", "*.whl", "tests",
+        "idlelib", "ensurepip", "turtledemo", "pip", "pip-*.dist-info", "PyWin32.chm",
+        "PyInstaller", "pyinstaller-*.dist-info", "_pyinstaller_hooks_contrib", "pyinstaller_hooks_contrib-*",
+        "altgraph", "altgraph-*.dist-info", "pefile.py", "peutils.py", "ordlookup", "pefile-*.dist-info",
+        "win32ctypes", "pywin32_ctypes-*.dist-info", "pyttsx3", "pyttsx3-*.dist-info",
+        "comtypes", "comtypes-*.dist-info", "pypiwin32-*.dist-info",
+    )
+    # Python's own test suite is optional. TensorFlow exposes "test" as a public module.
     for name in ("Lib", "DLLs", "tcl"):
-        shutil.copytree(base / name, runtime / name, ignore=skip)
-    shutil.copytree(packages, runtime / "Lib/site-packages", ignore=skip)
+        shutil.copytree(base / name, runtime / name, ignore=shutil.ignore_patterns(*excluded, "test"))
+    shutil.copytree(packages, runtime / "Lib/site-packages", ignore=shutil.ignore_patterns(*excluded))
     subprocess.run([str(out / "Sign Language.exe"), "--check"], cwd=out, check=True, timeout=120)
 
 
 def copy_app(out):
     files = (
-        "app.py", "camera_preview.py", "continuous.py", "features.py", "interface.py",
+        "app.py", "camera_preview.py", "cameras.py", "continuous.py", "features.py", "interface.py",
         "preferences.py", "project.py", "recognition.py", "sign_guide.py", "speech.py",
         "webcam_test.py", "workspace.py", "models/public_signs.keras",
         "speech.ico", "Sign Language.exe", "README.md",
         "training/__init__.py", "training/dataset.py", "training/dialog.py",
         "training/train_model.py", "training/train_public_model.py", "training/update_model.py",
         "assets/sign-guide/CREDITS.txt", "assets/sign-guide/illustrations.npz",
-        *(f"assets/sign-guide/{label}.gif" for label in ("HELLO", "THANK_YOU", "YES", "NO", "FINISHED")),
+        *(f"assets/sign-guide/{label}.gif" for label in GUIDE_VIDEOS),
     )
     for name in files:
         target = out / name
@@ -73,7 +80,7 @@ def package(destination):
         folder = Path(stage) / "Sign Language"
         build(folder)
         archive = Path(stage) / destination.name
-        with ZipFile(archive, "x", ZIP_DEFLATED, compresslevel=1) as bundle:
+        with ZipFile(archive, "x", ZIP_DEFLATED) as bundle:
             for file in folder.rglob("*"):
                 if file.is_file() and "__pycache__" not in file.parts:
                     bundle.write(file, file.relative_to(stage))

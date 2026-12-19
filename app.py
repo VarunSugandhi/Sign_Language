@@ -13,6 +13,7 @@ import cv2
 from PIL import Image, ImageTk
 
 from camera_preview import HandPreview
+from cameras import open_camera
 from continuous import ContinuousCapture
 from features import HAND_WIDTH, extract_clip, mirrored_rgb
 from interface import INK, MINT, MUTED, SOFT, TEAL, WHITE, active
@@ -31,8 +32,7 @@ class SignApp(Workspace):
     def __init__(self, root, collect=False, camera_index=None):
         self.root = root
         self.options = read_options()
-        if camera_index is not None:
-            self.options["camera"] = camera_index
+        self.camera_selection = camera_index
         self.camera = self.test = self.trial = self.review_label = None
         self.collect = False
         self.confirm_every_sign = tk.BooleanVar(root, value=self.options["confirm"])
@@ -41,7 +41,6 @@ class SignApp(Workspace):
         self.streaming = False
         self.stream = ContinuousCapture()
         self.frames = []
-        self.entries = []
         self.last_spoken = ""
         self.read_job = None
         self.read_failures = 0
@@ -67,8 +66,6 @@ class SignApp(Workspace):
         style.configure(".", background=WHITE, foreground=INK, font=("Segoe UI", 10))
         style.configure("Treeview", rowheight=26, fieldbackground=WHITE)
         style.configure("Treeview.Heading", background=MINT, foreground=TEAL, font=("Segoe UI", 10, "bold"))
-        style.configure("TButton", background=SOFT, padding=(10, 6))
-        style.configure("Horizontal.TProgressbar", background=TEAL, troughcolor=SOFT)
         self.load_model()
         self.prepare_tracker()
         self.layout()
@@ -101,9 +98,12 @@ class SignApp(Workspace):
             SignGuide(self.root, sign or ("HELLO" if "HELLO" in self.labels else self.labels[0]), self.labels)
 
     def settings(self):
-        Preferences(self.root, self.options, self.apply_options, self.camera is not None)
+        Preferences(self.root, self.options, self.apply_options, self.camera_selection,
+                    self.camera is not None or self.opening is not None)
 
     def apply_options(self, changes):
+        if "camera_selection" in changes:
+            self.camera_selection = changes.pop("camera_selection")
         self.options.update(changes)
         self.confirm_every_sign.set(self.options["confirm"])
         self.persist()
@@ -251,14 +251,13 @@ class SignApp(Workspace):
         if self.label.get() not in DEMO_LABELS and self.label.get() != "OTHER":
             dialog.plan.set(sign_name(self.label.get()))
 
-    def training_complete(self, labels):
+    def training_complete(self):
         self.load_model()
         self.model_status.configure(text="Updating…")
         self.show_category(self.categories.get())
         self.navigate("Sign & speak")
 
-    def refresh_message(self):
-        sign = self.entries.pop()
+    def add_sign(self, sign):
         box = self.message._textbox
         box.edit_separator()
         box.insert("end", append_token(box.get("1.0", "end-1c"), sign))
@@ -315,27 +314,16 @@ class SignApp(Workspace):
         self.last_spoken = text
         if not self.speaking:
             self.stop_audio = Event()
-        self.speaking = self.audio.submit(speak, text, self.options["voice"], self.options["rate"],
-                                          self.options["volume"], self.stop_audio)
+        self.speaking = self.audio.submit(speak, text, rate=self.options["rate"],
+                                          volume=self.options["volume"], stop=self.stop_audio)
         self.message_controls()
-
-    @staticmethod
-    def open_camera(index):
-        for backend in (cv2.CAP_DSHOW, cv2.CAP_ANY):
-            camera = cv2.VideoCapture(index, backend)
-            if camera.isOpened():
-                camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-                camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-                return camera
-            camera.release()
-        raise RuntimeError("Check camera access or select another camera in Settings.")
 
     def toggle_camera(self):
         if self.camera is not None:
             self.release_camera()
             self.status.set("Camera stopped.")
         elif self.opening is None:
-            self.opening = self.camera_worker.submit(self.open_camera, self.options["camera"])
+            self.opening = self.camera_worker.submit(open_camera, self.camera_selection)
             self.tracking.set("Starting camera…")
             self.status.set("Opening camera…")
             self.update_controls()
@@ -490,32 +478,37 @@ class SignApp(Workspace):
             return
         result = self.stream.confirm(guess, score)
         if result:
-            guess, score = result
-            self.show_result(guess, score)
-            if (self.stream.quick or review or needs_confirmation(guess, score)
-                    or self.confirm_every_sign.get()):
-                self.state = "live_review"
-                self.review_label = guess
-                self.review_bar.pack(anchor="w", pady=(6, 0))
-                self.status.set(review_prompt(guess, self.confirm_every_sign.get()))
-                self.update_controls()
-            else:
-                self.entries.append(guess)
-                self.refresh_message()
-                self.status.set("Added. Lower your hands briefly for the next sign.")
+            self.present_prediction(*result, live=True, review=self.stream.quick or review)
         elif guess is None or self.stream.quick:
             self.status.set("Unsure of this sign. Try again with your whole hand in view.")
 
-    def show_result(self, guess, score):
+    def present_prediction(self, guess, score, *, live=False, review=False):
+        """Apply the same confirmation rules to single and continuous captures."""
         self.result.configure(text=f"{sign_name(guess)}   ·   {score:.0%}" if guess else "No clear match")
+        if guess is None:
+            tip = ("Keep your whole hand inside the camera frame and capture again."
+                   if score == 0.0 else "Capture again and perform one listed sign when you see ‘Sign now’.")
+            self.status.set(rejection_reason(score) + " " + tip)
+            return
+
+        confirm_all = self.confirm_every_sign.get()
+        if review or needs_confirmation(guess, score) or confirm_all:
+            self.state = "live_review" if live else "review"
+            self.review_label = guess
+            self.review_bar.pack(anchor="w", pady=(6, 0))
+            self.status.set(review_prompt(guess, not live or confirm_all))
+            self.update_controls()
+        else:
+            self.add_sign(guess)
+            self.status.set("Added. Lower your hands briefly for the next sign." if live
+                            else "Sign added. Capture another sign or press Speak to hear your message.")
 
     def review(self, accept):
         live = self.state == "live_review"
         if not live and self.state != "review":
             return
         if accept:
-            self.entries.append(self.review_label)
-            self.refresh_message()
+            self.add_sign(self.review_label)
         self.review_label = None
         self.review_bar.pack_forget()
         self.unlock()
@@ -530,17 +523,17 @@ class SignApp(Workspace):
         else:
             self.status.set("Sign added." if accept else "Sign dismissed.")
 
-    def process(self, frames, target, collection, *, with_score=False):
+    def process(self, frames, target, collection):
         seq = extract_clip(frames)
         if collection:
             save_sample(seq, *target)
             return None
-        if with_score and self.test:
+        if self.test:
             self.test.check_model()
         guess, score = self.recognizer.predict(seq)
-        if with_score and self.test:
+        if self.test:
             self.test.save(self.trial, guess, score, seq)
-        return (guess, score) if with_score else guess
+        return guess, score
 
     def unlock(self):
         self.state = "idle"
@@ -561,22 +554,7 @@ class SignApp(Workspace):
                     self.counter_text.set(f"{self.counts[signer.casefold(), label]} saved for {signer} · {sign_name(label)}")
                     self.status.set(f"Saved {sign_name(label)} for {signer}. Record again or choose another sign.")
                 else:
-                    guess, score = result
-                    self.show_result(guess, score)
-                    if guess is not None and (needs_confirmation(guess, score) or self.confirm_every_sign.get()):
-                        self.review_label = guess
-                        self.state = "review"
-                        self.status.set(review_prompt(guess))
-                        self.update_controls()
-                        self.review_bar.pack(anchor="w", pady=(6, 0))
-                    elif guess is not None:
-                        self.entries.append(guess)
-                        self.refresh_message()
-                        self.status.set("Sign added. Capture another sign or press Speak to hear your message.")
-                    else:
-                        tip = ("Keep your whole hand inside the camera frame and capture again."
-                               if score == 0.0 else "Capture again and perform one listed sign when you see ‘Sign now’.")
-                        self.status.set(rejection_reason(score) + " " + tip)
+                    self.present_prediction(*result)
             except Exception as error:
                 self.status.set(f"Capture failed: {error}")
             self.pending = None
@@ -655,8 +633,6 @@ class SignApp(Workspace):
                     self.timer = self.root.after(80, self.tick)
                     return
                 self.release_camera()
-                if self.state == "capture":
-                    self.unlock()
                 self.status.set("Camera disconnected. Reconnect and press Start camera.")
             else:
                 if self.state == "capture":
@@ -673,7 +649,7 @@ class SignApp(Workspace):
                         self.state = "processing"
                         self.status.set("Reading hand movements…")
                         self.pending = self.executor.submit(self.process, self.frames, self.target,
-                                                            self.collect, with_score=True)
+                                                            self.collect)
                         self.frames = []
                 self.read_failures = 0
                 self.read_job = self.camera_worker.submit(self.camera.read)
@@ -707,9 +683,9 @@ def review_prompt(guess, explicit=True):
     return "Add this sign or lower your hands and sign again to skip it."
 
 
-def main(collect=False):
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--collect", action="store_true", default=collect)
+    parser.add_argument("--collect", action="store_true")
     parser.add_argument("--camera", type=int)
     args = parser.parse_args()
     ui.set_appearance_mode("light")

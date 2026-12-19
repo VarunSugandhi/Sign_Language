@@ -46,9 +46,6 @@ class HandPreview:
         if self.tracker is None:
             self.tracker = make_hand_tracker()
 
-    def render(self, frame, timestamp_ms):
-        return self.track(frame, timestamp_ms)[:2]
-
     def track(self, frame, timestamp_ms, overlay=True):
         import mediapipe as mp
 

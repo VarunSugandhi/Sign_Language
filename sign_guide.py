@@ -8,20 +8,19 @@ from PIL import Image, ImageOps, ImageSequence, ImageTk
 
 from camera_preview import draw_hands
 from interface import INK, MINT, MUTED, PAPER, TEAL, WHITE, button, card, font, label
-from project import ESSENTIALS, RECORDING_TIPS, ROOT, sign_name
+from project import DIGITS, ESSENTIALS, GUIDE_VIDEOS, RECORDING_TIPS, ROOT, sign_name
 
-SIGNS = ("HELLO", "THANK_YOU", "YES", "NO", "FINISHED")
 CATEGORIES = {
-    "Everyday": (*SIGNS, "I_LOVE_YOU", "AGAIN"),
+    "Everyday": (*GUIDE_VIDEOS, "I_LOVE_YOU", "AGAIN"),
     "Essentials": ESSENTIALS,
     "Gestures": ("HI", "THUMBS_UP", "THUMBS_DOWN", "COME_HERE", "STOP"),
-    "Numbers": tuple("0123456789"),
+    "Numbers": DIGITS,
 }
 ASSETS = ROOT / "assets" / "sign-guide"
 
 
 def examples(sign):
-    if sign in SIGNS:
+    if sign in GUIDE_VIDEOS:
         with Image.open(ASSETS / (sign + ".gif")) as clip:
             for frame in ImageSequence.Iterator(clip):
                 yield frame.convert("RGB")
@@ -98,7 +97,7 @@ class SignGuide(ui.CTkToplevel):
             item.configure(fg_color=MINT if key == sign else WHITE)
         self.title_text.configure(text=sign_name(sign))
         self.tip.configure(text=RECORDING_TIPS.get(sign, ""))
-        self.credit.configure(text="PopSign ASL v1.0 · Starner et al. · CC BY 4.0" if sign in SIGNS
+        self.credit.configure(text="PopSign ASL v1.0 · Starner et al. · CC BY 4.0" if sign in GUIDE_VIDEOS
                               else "Illustrated hand positions · Follow the tip below")
         try:
             scale = self._get_window_scaling()

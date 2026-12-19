@@ -1,14 +1,11 @@
 """Train on development signers; tune rejection on a separate validation signer."""
 import argparse
-import hashlib
-import os
-from uuid import uuid4
 
 import numpy as np
 
 from features import dominant_hand_first, has_hand
-from project import CLASSIFIER, LABELS, OTHER, ROOT
-from recognition import Recognizer, read_config, save_bundle
+from project import CLASSIFIER, LABELS, OTHER, ROOT, digest
+from recognition import Recognizer, read_config, model_update
 from training.dataset import load_samples
 
 DEFAULT_EPOCHS = 65
@@ -66,7 +63,7 @@ def fit_recordings(training, validation, targets, *, epochs, path, source, split
 
     if epochs < 1 or not targets or not set(targets).issubset(LABELS):
         raise ValueError("Select at least one known sign and a positive epoch count.")
-    parent = hashlib.sha256(path.read_bytes()).hexdigest()
+    parent = digest(path)
     current = Recognizer(path)
     labels = list(dict.fromkeys([*current.labels, *targets]))
     training = [s for s in training if s.label in labels and has_hand(s.features)]
@@ -134,17 +131,10 @@ def fit_recordings(training, validation, targets, *, epochs, path, source, split
                                         recordings=len(training))]
     if split_info:
         config.update(split_info)
-    temp = path.with_name(uuid4().hex + ".keras")
-    try:
-        save_bundle(model, config, temp, path)
+    with model_update(model, config, parent, path) as temp:
         saved = Recognizer(temp)
         np.testing.assert_allclose(saved.model(vx[:4], training=False), model(vx[:4], training=False),
                                    atol=1e-6, rtol=1e-5)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != parent:
-            raise ValueError("Another training run updated the classifier. Retry using its latest weights.")
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
     print(f"Updated {path.name}. It now recognizes {len(labels)} signs.")
     return labels
 

@@ -1,10 +1,12 @@
 import json
+from contextlib import contextmanager
+from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 
 from features import HAND_WIDTH, SCHEMA, SHAPE, bridge_gaps, dominant_hand_first, has_hand
-from project import CLASSIFIER, LABELS, TRACKER_ASSET, tracker_bytes
+from project import CLASSIFIER, LABELS, TRACKER_ASSET, digest, tracker_bytes
 
 METADATA = "assets/asl_config.json"
 
@@ -93,13 +95,23 @@ def needs_confirmation(label, score):
     return label is not None and score < 0.98
 
 
-def save_bundle(model, config, temp, parent):
+@contextmanager
+def model_update(model, config, parent_hash, path=CLASSIFIER):
+    """Install the candidate only after the caller's validation succeeds."""
     from tensorflow import keras
 
-    keras.Model(model.input, model.output).save(temp, include_optimizer=False)
-    with ZipFile(temp, "a") as bundle:
-        bundle.writestr(METADATA, json.dumps(config))
-        bundle.writestr(TRACKER_ASSET, tracker_bytes(parent))
+    temp = path.with_name(uuid4().hex + ".keras")
+    try:
+        keras.Model(model.input, model.output).save(temp, include_optimizer=False)
+        with ZipFile(temp, "a") as bundle:
+            bundle.writestr(METADATA, json.dumps(config))
+            bundle.writestr(TRACKER_ASSET, tracker_bytes(path))
+        yield temp
+        if digest(path) != parent_hash:
+            raise ValueError("Another training run updated the classifier. Retry using its latest weights.")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def read_config(path):
@@ -120,7 +132,6 @@ def read_config(path):
 
 class Recognizer:
     def __init__(self, path=CLASSIFIER):
-        self.path = path
         self.config = read_config(path)
         self.labels = self.config["labels"]
         self.threshold = float(self.config["threshold"])

@@ -145,7 +145,7 @@ class TrainingDialog(tk.Toplevel):
             return
         self.progress.pack_forget()
         try:
-            labels = self.future.result()
+            self.future.result()
         except Exception as error:
             self.protocol("WM_DELETE_WINDOW", self.destroy)
             for field in (*self.fields, self.start, self.back):
@@ -153,4 +153,4 @@ class TrainingDialog(tk.Toplevel):
             self.status.set(f"Training failed. {error}")
             return
         self.destroy()
-        self.on_trained(labels)
+        self.on_trained()

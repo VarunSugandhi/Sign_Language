@@ -28,7 +28,6 @@ class Refinements(unittest.TestCase):
         app.stop_stream.assert_called_once()
         app.camera.release.assert_not_called()
 
-
     def test_number_and_punctuation(self):
         text = ""
         for sign in ("HELLO", "0", "1", "2", "YES"):
@@ -168,16 +167,15 @@ class LiveVerification(unittest.TestCase):
         self.assertEqual(stream.timing_checks(), ())
 
     def test_review_preference_always_wins(self):
-        app = Mock(spec=SignApp)
+        app = SignApp.__new__(SignApp)
         app.live_job = Future()
         app.live_job.set_result(("HELLO", 1.0, False))
         app.stream = ContinuousCapture()
         app.stream.final = True
         app.confirm_every_sign = Mock()
         app.confirm_every_sign.get.return_value = True
-        app.status = app.review_bar = Mock()
-        app.entries = []
-        SignApp.check_live(app)
+        app.status, app.review_bar, app.result = Mock(), Mock(), Mock()
+        app.add_sign, app.update_controls = Mock(), Mock()
+        app.check_live()
         self.assertEqual(app.state, "live_review")
-        self.assertEqual(app.entries, [])
-        app.refresh_message.assert_not_called()
+        app.add_sign.assert_not_called()

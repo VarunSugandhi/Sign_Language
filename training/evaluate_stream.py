@@ -25,10 +25,6 @@ def replay_result(recognizer, features):
     return None, False
 
 
-def replay(recognizer, features):
-    return replay_result(recognizer, features)[0]
-
-
 def evaluate(recognizer, samples):
     rows = {}
     for sample in samples:

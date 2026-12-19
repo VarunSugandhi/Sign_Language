@@ -2,24 +2,17 @@
 import argparse
 import hashlib
 import json
-import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import uuid4
 
 import numpy as np
 
 from features import HAND_WIDTH, SCHEMA, SHAPE, STEPS, dominant_hand_first, has_hand
-from project import CLASSIFIER, OTHER, ROOT
-from recognition import Recognizer, save_bundle
+from project import CLASSIFIER, OTHER, ROOT, digest
+from recognition import Recognizer, model_update
 from training.dataset import iter_samples
 from training.train_public_model import augment, read_splits
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 @dataclass
@@ -209,31 +202,24 @@ def update(archive, source, folder, epochs, *, include_reserved=False):
     record = dict(source=source, data_sha256=new_hash, parent_sha256=parent, examples=count,
                   all_usable=include_reserved, new_examples=count - (prior["examples"] if prior else 0))
     config.update(threshold=threshold, updates=[*updates, record], sources=list(dict.fromkeys([*config["sources"], source])))
-    tmp = CLASSIFIER.with_name(uuid4().hex + ".keras")
     report = {"update": record, "original_examples": additions[-1].original_count, "epoch": epoch,
               "step": step, "additional_validation": {"before": photo_before, "after": photo_after,
                                                       "total": len(photo_y) if use_photo_validation else 0},
               "threshold": threshold, "validation": {"before": base, "after": val_score}, "tests": {}}
-    try:
-        save_bundle(model, config, tmp, CLASSIFIER)
+    with model_update(model, config, parent) as tmp:
         final = Recognizer(tmp)
         for key, (x, truth, seen) in evaluations.items():
             p = probabilities(final.model, x)
             np.testing.assert_allclose(p, probabilities(model, x), rtol=1e-6, atol=1e-7)
             report["tests"][key] = {"before": evaluate(before[key], truth, seen, recognizer.threshold),
                                     "after": evaluate(p, truth, seen, threshold)}
-        if digest(CLASSIFIER) != parent:
-            raise RuntimeError("The installed model changed during training. Please retry.")
         cached = cache / (new_hash + ".npz")
         if archive.resolve() != cached.resolve():
             shutil.copyfile(archive, cached)
         report["model_sha256"] = digest(tmp)
         report_path = folder / ("update-" + report["model_sha256"][:12] + ".json")
         report_path.write_text(json.dumps(report, indent=2))
-        os.replace(tmp, CLASSIFIER)
-        print(json.dumps(report, indent=2))
-    finally:
-        tmp.unlink(missing_ok=True)
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

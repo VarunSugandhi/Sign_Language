@@ -91,7 +91,7 @@ class ContinuousTests(unittest.TestCase):
         self.assertIsNone(app.live_job)
         self.assertEqual(app.state, "idle")
         app.camera.release.assert_not_called()
-        app.refresh_message.assert_not_called()
+        app.add_sign.assert_not_called()
 
     def test_library_covers_the_installed_vocabulary(self):
         grouped = [sign for group in CATEGORIES.values() for sign in group]
@@ -106,9 +106,10 @@ class ContinuousTests(unittest.TestCase):
     def test_settings_roundtrip_and_invalid_values(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(preferences, "PATH", Path(folder)/"settings.json"):
             self.assertEqual(preferences.read_options()["mode"], "Continuous")
-            preferences.save_options(dict(mode="Single sign", rate=33, confirm=True, camera="0"))
+            preferences.save_options(dict(mode="Single sign", rate=33, confirm=True, camera=4, voice="David"))
             result = preferences.read_options()
             self.assertEqual(result["mode"], "Single sign")
             self.assertTrue(result["confirm"])
             self.assertEqual(result["rate"], 0)
-            self.assertEqual(result["camera"], 0)
+            self.assertNotIn("camera", result)
+            self.assertNotIn("voice", result)

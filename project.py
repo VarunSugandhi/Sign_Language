@@ -1,4 +1,5 @@
 """Vocabulary and on-disk locations shared by the app and training commands."""
+import hashlib
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -11,6 +12,12 @@ SAMPLES = WORK / "data" / "samples"
 RESULTS = WORK / "results"
 CLASSIFIER = ROOT / "models" / "public_signs.keras"
 TRACKER_ASSET = "assets/hand_landmarker.task"
+
+
+def digest(path):
+    """Identify a file without reading the whole model or dataset into memory."""
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 @lru_cache(maxsize=1)
@@ -36,7 +43,9 @@ NUMBERS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight
 GESTURE_NAMES = {"THUMBS_UP": "Thumbs Up / Like", "THUMBS_DOWN": "Thumbs Down / Dislike",
                  "FOOD": "Food / Eat"}
 ESSENTIALS = ("PLEASE", "HELP_ME", "SORRY", "GOODBYE", "WATER", "FOOD", "OKAY")
-LABELS = tuple(PHRASES) + tuple(str(i) for i in range(10))
+DIGITS = tuple("0123456789")
+GUIDE_VIDEOS = ("HELLO", "THANK_YOU", "YES", "NO", "FINISHED")
+LABELS = tuple(PHRASES) + DIGITS
 OTHER = "OTHER"  # Unrelated movements for validation and evaluation.
 DEMO_LABELS = ("HI", "THUMBS_UP", "THUMBS_DOWN")
 RECORDING_TIPS = {
