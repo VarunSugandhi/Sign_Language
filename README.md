@@ -132,7 +132,7 @@ The bundled classifier produced the correct label for **411 of 502 public clips 
 
 The digits, thumbs and Essentials rows are subsets of the 502 public clips. The 11 team recordings cover only digits 1 and 2 and the two thumbs gestures.
 
-**What happens without confirmation?** In continuous replay, 277 supported clips were added correctly and 5 incorrectly without review. The other 129 correct predictions required confirmation. Three of 44 unrelated movements were added automatically. Enable review for every sign when an incorrect spoken message would be disruptive.
+**What happens without confirmation?** In continuous replay, 277 supported clips were added correctly and 5 incorrectly without review. The other 134 correct predictions required confirmation. Three of 44 unrelated movements were added automatically. Enable review for every sign when an incorrect spoken message would be disruptive.
 
 <details>
 <summary>Results for individual Essentials and additional checks</summary>
