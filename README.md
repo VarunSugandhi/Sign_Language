@@ -6,6 +6,10 @@ BCG586 Mini Project · Semester 5 · VTU 2022 Scheme
 
 Department of Computer Science & Design · BGSCET
 
+**[Download portable Windows application (v1.1 · 464 MB)](https://github.com/VarunSugandhi/Sign_Language/releases/download/v1.1/Sign-Language-Windows.zip)**
+
+[Final mini project report (PDF)](Sign%20Language%20Mini%20Project%20Report%20-%20Final.pdf) · [GitHub Releases](https://github.com/VarunSugandhi/Sign_Language/releases/tag/v1.1)
+
 ## Team members
 
 | Name | University Seat Number (USN) |
@@ -31,9 +35,10 @@ Use **64-bit Windows**, a webcam and speakers or headphones. Choose the setup th
 
 ### I have the portable Windows ZIP
 
-1. Right-click **Sign Language Windows.zip** and choose **Extract All**.
-2. Open the extracted **Sign Language** folder and double-click **Sign Language.exe**.
-3. Follow the [first demo](#first-demo). Keep the executable, `runtime` folder and other extracted files together.
+1. [Download Sign-Language-Windows.zip](https://github.com/VarunSugandhi/Sign_Language/releases/download/v1.1/Sign-Language-Windows.zip).
+2. Right-click the downloaded ZIP and choose **Extract All**.
+3. Open the extracted **Sign Language** folder and double-click **Sign Language.exe**.
+4. Follow the [first demo](#first-demo). Keep the executable, `runtime` folder and other extracted files together.
 
 The portable ZIP includes Python, the required libraries, the classifier and the sign guide. It uses the voices installed on the laptop. No Git, separate Python installation or internet connection is needed after download.
 
